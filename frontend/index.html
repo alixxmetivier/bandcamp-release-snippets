@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bandcamp Snippets</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, sans-serif; max-width: 720px; margin: 0 auto;
+         padding: 16px; }
+  header { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .progress { font-size:.85rem; opacity:.7; }
+  .cover { width:100%; border-radius:12px; aspect-ratio:1; object-fit:cover;
+           background:#8883; }
+  h1 { font-size:1.15rem; margin:.6rem 0 .2rem; }
+  .artist { opacity:.7; margin:0 0 1rem; }
+  .track { border-top:1px solid #8884; padding:12px 0; }
+  .track h3 { font-size:1rem; margin:0 0 .4rem; }
+  .snips { display:flex; flex-wrap:wrap; gap:8px; }
+  audio { height:34px; }
+  button { font:inherit; padding:8px 14px; border-radius:10px; border:1px solid #8886;
+           background:transparent; cursor:pointer; }
+  button.primary { background:#5b8cff; color:#fff; border-color:#5b8cff; }
+  .like.on { color:#e0245e; border-color:#e0245e; }
+  .next { position:sticky; bottom:12px; width:100%; margin-top:16px; }
+  .muted { opacity:.5; }
+</style>
+</head>
+<body>
+<header>
+  <strong>🎧 Release Snippets</strong>
+  <span class="progress" id="progress">—</span>
+</header>
+<div id="release"><p class="muted">Chargement…</p></div>
+<button class="primary next" id="next">Suivante →</button>
+
+<script>
+const api = (p, o) => fetch(p, o).then(r => r.json());
+
+async function load() {
+  const data = await api('/sessions/current');
+  const rel = data.current_release;
+  const prog = document.getElementById('progress');
+  if (data.session) prog.textContent = `${data.session.processed_count} / ${data.session.target_count} traités`;
+  const box = document.getElementById('release');
+  if (!rel) { box.innerHTML = '<p class="muted">Aucune release en file. Lance une session.</p>'; return; }
+
+  const tracks = await api('/releases/' + rel.id + '/tracks').catch(() => []);
+  box.innerHTML = `
+    ${rel.cover_url ? `<img class="cover" src="${rel.cover_url}">` : ''}
+    <h1>${rel.title ?? '(sans titre)'}</h1>
+    <p class="artist">${rel.artist ?? ''}</p>
+    <div id="tracks"></div>`;
+  const tc = document.getElementById('tracks');
+  (tracks || []).forEach(t => {
+    const el = document.createElement('div');
+    el.className = 'track';
+    if (t.purchase_only) {
+      el.innerHTML = `<h3 class="muted">${t.title} · achat uniquement</h3>`;
+    } else {
+      el.innerHTML = `
+        <h3>${t.title}</h3>
+        <p><audio controls preload="none" src="/tracks/${t.id}/audio"></audio>
+           <span class="muted">piste entière</span></p>
+        <div class="snips">${(t.snippets||[]).map(sn =>
+          `<audio controls preload="none" src="/snippets/${sn.id}/audio"></audio>`).join('')}
+        </div>
+        <p><button class="like" data-item="${t.item_id||t.id}" data-type="${t.item_type||'t'}">♡ Like</button></p>`;
+    }
+    tc.appendChild(el);
+  });
+  tc.querySelectorAll('.like').forEach(b => b.onclick = async () => {
+    await api('/like', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({item_id:+b.dataset.item, item_type:b.dataset.type})});
+    b.classList.add('on'); b.textContent = '♥ Liké';
+  });
+}
+
+document.getElementById('next').onclick = async () => {
+  await api('/sessions/current/next', {method:'POST'});
+  load();
+};
+load();
+</script>
+</body>
+</html>

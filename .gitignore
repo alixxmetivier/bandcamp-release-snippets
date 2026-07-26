@@ -1,0 +1,17 @@
+# secrets
+.env
+*.key
+secrets/
+token.json
+bandcamp_cookies*.enc
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+# data
+*.db
+data/
+audio/
+# node
+node_modules/
