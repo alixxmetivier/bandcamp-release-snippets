@@ -195,6 +195,25 @@ def like(payload: dict, s: Session = Depends(get_session)):
         return {"status": "pending", "action_id": act.id,
                 "note": "auth/endpoint wishlist à finaliser (spec §15)", "detail": str(e)}
 
+# ---- Setup auth Bandcamp (§15) ---------------------------------------------
+@app.get("/setup/bandcamp/status")
+def setup_status():
+    from .services.secrets_store import load_json
+    auth = load_json("bandcamp_auth.enc")
+    return {"configured": bool(auth),
+            "fan_id": auth.get("fan_id") if auth else None}
+
+@app.post("/setup/bandcamp")
+def setup_bandcamp():
+    """Ouvre un navigateur sur la machine hôte pour se connecter à Bandcamp, puis
+    sauvegarde l'auth chiffrée. À lancer depuis le PC (nécessite un affichage).
+    Alternative en ligne de commande : `python setup_bandcamp.py`."""
+    from .services import bandcamp_setup
+    try:
+        return {"status": "ok", **bandcamp_setup.capture_auth()}
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
 # ---- Front -----------------------------------------------------------------
 _here = os.path.dirname(__file__)
 _front = os.path.join(_here, "..", "..", "frontend")

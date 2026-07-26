@@ -57,24 +57,54 @@ def download_track(stream_url: str, dst: str) -> str:
                 f.write(chunk)
     return dst
 
+# --- data-blob (fan_id / crumb) ---------------------------------------------
+def extract_data_blob(html: str) -> dict:
+    """Lit le JSON de #pagedata[data-blob] d'une page Bandcamp."""
+    soup = BeautifulSoup(html, "html.parser")
+    el = soup.find(id="pagedata")
+    if not el or not el.get("data-blob"):
+        return {}
+    return json.loads(el["data-blob"])
+
+def fan_id_from_blob(blob: dict):
+    fd = blob.get("fan_data") or {}
+    if fd.get("fan_id"):
+        return fd["fan_id"]
+    return ((blob.get("identities") or {}).get("fan") or {}).get("id")
+
+@with_retry(tries=2)
+def fetch_blob(url: str, cookies: dict):
+    import httpx
+    r = httpx.get(url, headers={"User-Agent": UA}, cookies=cookies or {},
+                  timeout=20, follow_redirects=True)
+    r.raise_for_status()
+    return extract_data_blob(r.text)
+
+def get_fresh_crumb(cookies: dict, url: str = "https://bandcamp.com/"):
+    """Récupère un crumb frais (il tourne et est lié à la page). Cf. spec §15."""
+    return fetch_blob(url, cookies).get("crumb")
+
 # --- wishlist / "like" (§15) ------------------------------------------------
-# TODO §15 : confirmer l'URL et les clés exactes du payload en capturant un vrai
-# clic coeur (DevTools -> Réseau). Le reste du plumbing (cookies, fan_id, crumb)
-# est prêt ; ce module est isolé pour une correction en une ligne.
+# NB : cookies + fan_id viennent du coffre (outil de setup Playwright) ; le crumb
+# est récupéré à la volée. TODO §15 : confirmer l'URL/les clés exactes du payload
+# par UNE capture DevTools d'un vrai clic coeur — module isolé, correction en 1 ligne.
 WISHLIST_URL = "https://bandcamp.com/api/fancollection/1/collect_item_cb"
 
 def load_auth():
     from .secrets_store import load_json
-    return load_json("bandcamp_auth.enc")  # {cookies:{}, fan_id:int, crumb:str}
+    return load_json("bandcamp_auth.enc")  # {cookies:{}, fan_id:int}
 
 def wishlist_add(item_id: int, item_type: str, auth: dict | None = None):
     import httpx
     auth = auth or load_auth()
     if not auth:
-        raise RuntimeError("Auth Bandcamp absente — importer cookies+fan_id+crumb (spec §15)")
-    payload = {"fan_id": auth["fan_id"], "item_id": item_id,
-               "item_type": item_type, "crumb": auth.get("crumb")}
-    r = httpx.post(WISHLIST_URL, json=payload, cookies=auth.get("cookies", {}),
+        raise RuntimeError("Auth Bandcamp absente — lancer l'outil de setup (spec §15)")
+    cookies = auth.get("cookies", {})
+    crumb = auth.get("crumb") or get_fresh_crumb(cookies)
+    payload = {"fan_id": auth["fan_id"], "item_id": item_id, "item_type": item_type}
+    if crumb:
+        payload["crumb"] = crumb
+    r = httpx.post(WISHLIST_URL, json=payload, cookies=cookies,
                    headers={"User-Agent": UA, "X-Requested-With": "XMLHttpRequest",
                             "Referer": "https://bandcamp.com/"}, timeout=20)
     r.raise_for_status()

@@ -1,7 +1,7 @@
 # Spec — Bandcamp Release Snippets & Wishlist
 
-**Version :** 0.5 (prêt à coder)
-*(0.5 ajoute le détail d'implémentation des jalons restants : §13–§21.)*
+**Version :** 0.6 (prêt à coder)
+*(0.6 : outil de setup auth Bandcamp par navigateur piloté, crumb à la volée — §15.)*
 **But :** parcourir les mails de sortie Bandcamp, générer des extraits audio courts pour chaque piste (+ écoute de la piste entière depuis le début), les écouter depuis une interface (PC + mobile), et liker (wishlist) la track en un clic.
 
 ---
@@ -212,15 +212,26 @@ Réglages persistés dans le **profil** (éditables depuis l'UI) :
 
 ---
 
-## 15. Procédure de capture de l'endpoint wishlist (le « like »)
+## 15. Auth Bandcamp & wishlist (le « like »)
 
-L'endpoint interne n'est pas documenté → **à capturer une fois** :
-1. Se connecter sur bandcamp.com, ouvrir DevTools → onglet **Réseau** (filtre *Fetch/XHR*).
-2. Cliquer le **cœur** (wishlist) d'une release → repérer le **POST** vers `bandcamp.com/api/fancollection/1/…`.
-3. Relever : URL exacte, **payload JSON** (`fan_id`, id de l'item, type `a`/`t`, éventuel `crumb`/`ref`), en-têtes (`Cookie`, `X-Requested-With`, `Referer`).
-4. Récupérer `fan_id` et `crumb` depuis la page (souvent dans `#pagedata` `data-blob` → `fan_data.fan_id` / `crumb`).
-5. Implémenter `services.bandcamp.wishlist_add()` avec ces éléments, **module isolé** pour correction rapide si Bandcamp change.
-6. Vérif de l'état liké via la lecture `wishlist_items` / `collection_items` (connue).
+**Capture de l'auth — outillée (option retenue).** Le cookie de session `identity`
+est *httpOnly* (illisible en JS) → on passe par un navigateur piloté :
+- Outil `services/bandcamp_setup.capture_auth()` (Playwright) : ouvre Chromium sur la
+  page de login, l'utilisateur se connecte normalement (2FA/captcha OK), puis l'outil
+  récupère les **cookies** du contexte + le **fan_id** (via `#pagedata` `data-blob`)
+  et les **chiffre** dans le coffre (`secrets/bandcamp_auth.enc`).
+- Déclenchement : `POST /setup/bandcamp` (ouvre le navigateur sur la machine hôte) ou
+  la CLI `python setup_bandcamp.py`. Ré-exécutable quand les cookies expirent.
+- Prérequis : `pip install playwright && python -m playwright install chromium`.
+
+**Crumb à la volée.** Le `crumb` tourne et est lié à la page : plutôt que de le figer,
+`get_fresh_crumb(cookies)` fait un GET et le relit dans le `data-blob` juste avant l'appel.
+
+**Reste à confirmer (une fois).** L'URL exacte et les clés du payload de l'ajout wishlist
+ne sont pas documentées : capturer **un** vrai clic cœur (DevTools → Réseau), repérer le
+POST vers `bandcamp.com/api/fancollection/1/…`, puis ajuster `WISHLIST_URL`/payload dans
+`services/bandcamp.py` (module isolé, correction en une ligne). La lecture
+(`wishlist_items`/`collection_items`) sert à vérifier l'état liké.
 
 ---
 

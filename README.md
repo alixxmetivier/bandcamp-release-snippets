@@ -36,12 +36,13 @@ L'app démarre même sans configuration : `POST /sessions` renverra simplement u
 1. **Gmail** — Google Cloud : activer l'API Gmail, créer un OAuth client *Desktop*,
    déposer `credentials.json` dans `backend/secrets/`. Au premier `POST /sessions`,
    le consentement s'ouvre et `token.json` est créé (scope `gmail.modify`). Cf. spec §13.
-2. **Wishlist** — capturer l'endpoint du cœur (spec §15), ajuster `WISHLIST_URL`/payload
-   dans `app/services/bandcamp.py`, puis importer l'auth :
-   ```python
-   from app.services.secrets_store import save_json
-   save_json("bandcamp_auth.enc", {"fan_id": 123, "crumb": "…", "cookies": {"identity": "…"}})
+2. **Wishlist / auth Bandcamp** — outil de login navigateur (Playwright) :
+   ```bash
+   pip install playwright && python -m playwright install chromium
+   python setup_bandcamp.py      # ou POST /setup/bandcamp depuis l'UI
    ```
+   Connecte-toi dans la fenêtre : cookies + fan_id sont chiffrés dans le coffre.
+   Reste à confirmer une fois l'URL/payload exacts du cœur (DevTools) dans `app/services/bandcamp.py`. Cf. spec §15.
 3. **Mobile** — Tailscale sur le PC + le téléphone, puis accès `http://<machine>.<tailnet>.ts.net:8000`. Cf. spec §18.
 
 ## Prérequis
