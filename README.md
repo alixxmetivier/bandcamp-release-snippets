@@ -39,9 +39,10 @@ L'app démarre même sans configuration : `POST /sessions` renverra simplement u
 2. **Wishlist / auth Bandcamp** — outil de login navigateur (Playwright) :
    ```bash
    pip install playwright && python -m playwright install chromium
-   python setup_bandcamp.py      # ou POST /setup/bandcamp depuis l'UI
+   python backend/setup_bandcamp.py  # ou, depuis backend/ : python setup_bandcamp.py
    ```
-   Connecte-toi dans la fenêtre : cookies + fan_id sont chiffrés dans le coffre.
+   Connecte-toi dans la fenêtre : cookies + fan_id sont chiffrés dans `backend/secrets/`,
+   quel que soit le dossier courant.
    Reste à confirmer une fois l'URL/payload exacts du cœur (DevTools) dans `app/services/bandcamp.py`. Cf. spec §15.
 3. **Mobile** — Tailscale sur le PC + le téléphone, puis accès `http://<machine>.<tailnet>.ts.net:8000`. Cf. spec §18.
 

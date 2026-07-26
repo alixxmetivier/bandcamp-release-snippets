@@ -8,24 +8,43 @@
 <meta name="theme-color" content="#5b8cff">
 <style>
   :root { color-scheme: light dark; }
-  body { font-family: system-ui, sans-serif; max-width: 720px; margin: 0 auto;
-         padding: 16px; }
+  body { font-family: system-ui, sans-serif; max-width: 720px; margin: 0 auto; padding: 16px; }
   header { display:flex; justify-content:space-between; align-items:center; gap:8px; }
   .progress { font-size:.85rem; opacity:.7; }
-  .cover { width:100%; border-radius:12px; aspect-ratio:1; object-fit:cover;
-           background:#8883; }
+  .tabs, .actions, .settings { display:flex; gap:8px; flex-wrap:wrap; margin:16px 0; }
+  .cover { width:min(240px, 100%); border-radius:12px; aspect-ratio:1; object-fit:cover; background:#8883; }
   h1 { font-size:1.15rem; margin:.6rem 0 .2rem; }
+  h2 { font-size:1.05rem; margin:1.25rem 0 .5rem; }
   .artist { opacity:.7; margin:0 0 1rem; }
+  .release-meta { display:flex; justify-content:space-between; gap:12px; align-items:flex-start; }
+  .track-nav { display:flex; align-items:center; gap:8px; white-space:nowrap; margin-top:.6rem; }
+  .track-nav button { padding:6px 10px; }
   .track { border-top:1px solid #8884; padding:12px 0; }
   .track h3 { font-size:1rem; margin:0 0 .4rem; }
-  .snips { display:flex; flex-wrap:wrap; gap:8px; }
-  audio { height:34px; }
-  button { font:inherit; padding:8px 14px; border-radius:10px; border:1px solid #8886;
-           background:transparent; cursor:pointer; }
-  button.primary { background:#5b8cff; color:#fff; border-color:#5b8cff; }
+  .snips { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  audio { height:34px; max-width:100%; }
+  button, input { font:inherit; }
+  button { padding:8px 14px; border-radius:10px; border:1px solid #8886; background:transparent; cursor:pointer; }
+  button.primary, button.tab.active { background:#5b8cff; color:#fff; border-color:#5b8cff; }
   .like.on { color:#e0245e; border-color:#e0245e; }
-  .next { position:sticky; bottom:12px; width:100%; margin-top:16px; }
-  .muted { opacity:.5; }
+  .muted { opacity:.6; }
+  .note { margin:0 0 16px; font-size:.95rem; }
+  .hidden { display:none !important; pointer-events:none !important; opacity:0 !important; }
+  .settings { align-items:end; }
+  .settings label { display:grid; gap:4px; font-size:.9rem; }
+  .settings input { width:96px; padding:8px 10px; border-radius:10px; border:1px solid #8886; background:transparent; }
+  .toggle { display:inline-flex; align-items:center; gap:10px; padding:8px 12px; border:1px solid #8886; border-radius:999px; cursor:pointer; user-select:none; }
+  .toggle-dot { width:18px; height:18px; border-radius:999px; border:1px solid #8886; background:#8884; transition:all .2s ease; }
+  .toggle.on { border-color:#5b8cff; background:#5b8cff22; }
+  .toggle.on .toggle-dot { background:#5b8cff; border-color:#5b8cff; box-shadow:0 0 0 4px #5b8cff22 inset; }
+  .prelikes { display:grid; gap:12px; margin-bottom:80px; }
+  .prelike-card { border:1px solid #8884; border-radius:12px; padding:12px; }
+  .prelike-cover { width:96px; height:96px; border-radius:10px; object-fit:cover; background:#8883; }
+  .prelike-head { display:flex; gap:12px; align-items:flex-start; margin-bottom:8px; }
+  .prelike-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+  .modal-backdrop { position:fixed; inset:0; background:#0008; display:flex; align-items:center; justify-content:center; padding:16px; }
+  .modal { max-width:420px; width:100%; background:Canvas; color:CanvasText; border:1px solid #8886; border-radius:14px; padding:16px; box-shadow:0 16px 48px #0004; }
+  .modal-actions { display:flex; gap:8px; margin-top:12px; }
 </style>
 </head>
 <body>
@@ -33,56 +52,539 @@
   <strong>🎧 Release Snippets</strong>
   <span class="progress" id="progress">—</span>
 </header>
-<div id="release"><p class="muted">Chargement…</p></div>
-<button class="primary next" id="next">Suivante →</button>
+
+<div class="tabs">
+  <button class="tab active" id="tab-listen">Écoute</button>
+  <button class="tab" id="tab-prelikes">Prélikes</button>
+</div>
+
+<p class="note muted" id="note"></p>
+
+<section id="listen-view">
+  <div class="settings">
+    <label>Nb de snippets
+      <input id="snippet-count" type="number" min="1" max="8" value="4">
+    </label>
+    <label>Durée (sec)
+      <input id="snippet-length" type="number" min="15" max="45" value="15">
+    </label>
+    <button id="save-profile">Appliquer</button>
+  </div>
+  <p class="muted" id="settings-help">Appliquer régénère les extraits des releases chargées, sans retélécharger les pistes déjà présentes.</p>
+  <div id="release"><p class="muted">Chargement…</p></div>
+  <div class="actions">
+    <button id="prev">← Release précédente</button>
+    <button class="primary" id="next">Release suivante →</button>
+    <button id="delete-email-toggle" class="toggle on" type="button" aria-pressed="true">
+      <span class="toggle-dot" aria-hidden="true"></span>
+      <span id="delete-email-label">Supprimer le mail en passant à la suivante</span>
+    </button>
+  </div>
+</section>
+
+<section id="prelikes-view" class="hidden">
+  <h2>Prélikes</h2>
+  <div id="prelikes" class="prelikes"><p class="muted">Chargement…</p></div>
+</section>
+
+<div id="advance-modal" class="modal-backdrop hidden" hidden aria-hidden="true">
+  <div class="modal">
+    <strong>Fin des extraits</strong>
+    <p>Passer à la release suivante ?</p>
+    <p class="muted" id="advance-countdown"></p>
+    <div class="modal-actions">
+      <button id="stay-here">Rester sur cette release</button>
+      <button class="primary" id="go-next">Passer à la suivante</button>
+    </div>
+  </div>
+</div>
 
 <script>
 const api = (p, o) => fetch(p, o).then(r => r.json());
+const note = document.getElementById('note');
+const progress = document.getElementById('progress');
+const releaseBox = document.getElementById('release');
+const prelikesBox = document.getElementById('prelikes');
+const listenView = document.getElementById('listen-view');
+const prelikesView = document.getElementById('prelikes-view');
+const prevBtn = document.getElementById('prev');
+const nextBtn = document.getElementById('next');
+const tabListen = document.getElementById('tab-listen');
+const tabPrelikes = document.getElementById('tab-prelikes');
+const snippetCountInput = document.getElementById('snippet-count');
+const snippetLengthInput = document.getElementById('snippet-length');
+const advanceModal = document.getElementById('advance-modal');
+const advanceCountdown = document.getElementById('advance-countdown');
+const deleteEmailToggle = document.getElementById('delete-email-toggle');
 
-async function load() {
-  const data = await api('/sessions/current');
-  const rel = data.current_release;
-  const prog = document.getElementById('progress');
-  if (data.session) prog.textContent = `${data.session.processed_count} / ${data.session.target_count} traités`;
-  const box = document.getElementById('release');
-  if (!rel) { box.innerHTML = '<p class="muted">Aucune release en file. Lance une session.</p>'; return; }
+let activeSnippetAudio = null;
+let activeFullTrackAudio = null;
+let advanceTimer = null;
+let advanceRemaining = 0;
+let currentView = 'listen';
+let currentReleaseId = null;
+let dismissedAdvanceReleaseId = null;
+let currentTracks = [];
+let currentTrackIndex = 0;
+let currentPrelikedTrackIds = new Set();
+let snippetReplayNonce = 0;
+let sharedSnippetWrap = null;
+let sharedSnippetAudio = null;
+let deleteEmailOnNext = true;
+let autoStartedSession = false;
 
-  const tracks = await api('/releases/' + rel.id + '/tracks').catch(() => []);
-  box.innerHTML = `
-    ${rel.cover_url ? `<img class="cover" src="${rel.cover_url}">` : ''}
-    <h1>${rel.title ?? '(sans titre)'}</h1>
-    <p class="artist">${rel.artist ?? ''}</p>
-    <div id="tracks"></div>`;
-  const tc = document.getElementById('tracks');
-  (tracks || []).forEach(t => {
-    const el = document.createElement('div');
-    el.className = 'track';
-    if (t.purchase_only) {
-      el.innerHTML = `<h3 class="muted">${t.title} · achat uniquement</h3>`;
-    } else {
-      el.innerHTML = `
-        <h3>${t.title}</h3>
-        <p><audio controls preload="none" src="/tracks/${t.id}/audio"></audio>
-           <span class="muted">piste entière</span></p>
-        <div class="snips">${(t.snippets||[]).map(sn =>
-          `<audio controls preload="none" src="/snippets/${sn.id}/audio"></audio>`).join('')}
-        </div>
-        <p><button class="like" data-item="${t.item_id||t.id}" data-type="${t.item_type||'t'}">♡ Like</button></p>`;
+function setNote(text = '', muted = true) {
+  note.textContent = text;
+  note.className = `note${muted ? ' muted' : ''}`;
+}
+
+function syncDeleteEmailToggle() {
+  deleteEmailToggle.classList.toggle('on', deleteEmailOnNext);
+  deleteEmailToggle.setAttribute('aria-pressed', deleteEmailOnNext ? 'true' : 'false');
+}
+
+function clearAdvancePrompt() {
+  if (advanceTimer) {
+    clearInterval(advanceTimer);
+    advanceTimer = null;
+  }
+  advanceRemaining = 0;
+  advanceCountdown.textContent = '';
+  advanceModal.hidden = true;
+  advanceModal.setAttribute('aria-hidden', 'true');
+  advanceModal.style.display = 'none';
+  advanceModal.style.pointerEvents = 'none';
+  advanceModal.classList.add('hidden');
+}
+
+function dismissAdvancePromptForCurrentRelease() {
+  dismissedAdvanceReleaseId = currentReleaseId;
+  clearAdvancePrompt();
+  setNote('Tu restes sur cette release.', true);
+}
+
+function stopActiveSnippetSequence() {
+  if (!activeSnippetAudio) return;
+  activeSnippetAudio.pause();
+  activeSnippetAudio.currentTime = 0;
+  activeSnippetAudio = null;
+}
+
+function stopActiveFullTrack() {
+  if (!activeFullTrackAudio) return;
+  activeFullTrackAudio.pause();
+  activeFullTrackAudio.currentTime = 0;
+  activeFullTrackAudio = null;
+}
+
+function showView(view) {
+  currentView = view;
+  tabListen.classList.toggle('active', view === 'listen');
+  tabPrelikes.classList.toggle('active', view === 'prelikes');
+  listenView.classList.toggle('hidden', view !== 'listen');
+  prelikesView.classList.toggle('hidden', view !== 'prelikes');
+  if (view !== 'listen') {
+    clearAdvancePrompt();
+    stopActiveSnippetSequence();
+    stopActiveFullTrack();
+  }
+}
+
+function isPlayableTrack(track) {
+  return !!track && !track.purchase_only && !!track.id;
+}
+
+function findPlayableTrackIndex(startIndex, step) {
+  for (let i = startIndex; i >= 0 && i < currentTracks.length; i += step) {
+    if (isPlayableTrack(currentTracks[i])) return i;
+  }
+  return -1;
+}
+
+function updateSnippetStatus(audio, label) {
+  const status = audio.parentElement.querySelector('.snippet-status');
+  if (status) status.textContent = label;
+}
+
+function withReplayToken(url) {
+  snippetReplayNonce += 1;
+  const joiner = url.includes('?') ? '&' : '?';
+  return `${url}${joiner}replay=${snippetReplayNonce}`;
+}
+
+function ensureSharedSnippetPlayer() {
+  if (sharedSnippetWrap) return sharedSnippetWrap;
+  sharedSnippetWrap = document.createElement('div');
+  sharedSnippetWrap.className = 'snips';
+  sharedSnippetWrap.innerHTML = `
+    <audio class="snippet-seq" controls preload="none"></audio>
+    <span class="muted snippet-status"></span>`;
+  sharedSnippetAudio = sharedSnippetWrap.querySelector('.snippet-seq');
+  wireSnippetSequence(sharedSnippetAudio);
+  return sharedSnippetWrap;
+}
+
+async function playSnippetSequence(audio, startIndex = 0) {
+  const snippets = JSON.parse(audio.dataset.snippets || '[]');
+  if (!snippets.length) return;
+  stopActiveFullTrack();
+  if (activeSnippetAudio && activeSnippetAudio !== audio) stopActiveSnippetSequence();
+  activeSnippetAudio = audio;
+  audio.dataset.index = String(startIndex);
+  audio.pause();
+  audio.currentTime = 0;
+  audio.removeAttribute('src');
+  audio.load();
+  audio.src = withReplayToken(snippets[startIndex]);
+  audio.load();
+  updateSnippetStatus(audio, `Extrait ${startIndex + 1}/${snippets.length}`);
+  try {
+    await audio.play();
+  } catch (_) {
+    updateSnippetStatus(audio, "Lecture auto bloquée par le navigateur");
+  }
+}
+
+function wireExclusiveFullTrack(audio) {
+  if (audio.dataset.wiredFullTrack === '1') return;
+  audio.dataset.wiredFullTrack = '1';
+  audio.addEventListener('play', () => {
+    clearAdvancePrompt();
+    stopActiveSnippetSequence();
+    if (activeFullTrackAudio && activeFullTrackAudio !== audio) {
+      stopActiveFullTrack();
     }
-    tc.appendChild(el);
+    activeFullTrackAudio = audio;
   });
-  tc.querySelectorAll('.like').forEach(b => b.onclick = async () => {
-    await api('/like', {method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({item_id:+b.dataset.item, item_type:b.dataset.type})});
-    b.classList.add('on'); b.textContent = '♥ Liké';
+  audio.addEventListener('ended', () => {
+    if (activeFullTrackAudio === audio) activeFullTrackAudio = null;
+    const nextIndex = findPlayableTrackIndex(currentTrackIndex + 1, 1);
+    if (nextIndex >= 0) {
+      renderCurrentTrack(nextIndex, { autoplaySnippets: true, stopAudio: false });
+    } else {
+      showAdvancePrompt();
+    }
+  });
+  audio.addEventListener('pause', () => {
+    if (activeFullTrackAudio === audio && !audio.ended) {
+      activeFullTrackAudio = null;
+    }
   });
 }
 
-document.getElementById('next').onclick = async () => {
-  await api('/sessions/current/next', {method:'POST'});
-  load();
+function wireSnippetSequence(audio) {
+  if (audio.dataset.wiredSnippet === '1') return;
+  audio.dataset.wiredSnippet = '1';
+
+  audio.addEventListener('play', async () => {
+    const snippets = JSON.parse(audio.dataset.snippets || '[]');
+    const idx = Number(audio.dataset.index || 0);
+    if (activeSnippetAudio && activeSnippetAudio !== audio) {
+      stopActiveSnippetSequence();
+      await playSnippetSequence(audio, idx);
+      return;
+    }
+    activeSnippetAudio = audio;
+    updateSnippetStatus(audio, snippets.length
+      ? `Extrait ${idx + 1}/${snippets.length}`
+      : 'Aucun extrait disponible');
+  });
+
+  audio.addEventListener('pause', () => {
+    const snippets = JSON.parse(audio.dataset.snippets || '[]');
+    if (!audio.ended && activeSnippetAudio === audio) {
+      const idx = Number(audio.dataset.index || 0);
+      updateSnippetStatus(audio, snippets.length
+        ? `Pause extrait ${idx + 1}/${snippets.length}`
+        : 'Pause');
+    }
+  });
+
+  audio.addEventListener('ended', async () => {
+    const snippets = JSON.parse(audio.dataset.snippets || '[]');
+    const idx = Number(audio.dataset.index || 0);
+    if (idx + 1 < snippets.length) {
+      await playSnippetSequence(audio, idx + 1);
+      return;
+    }
+    updateSnippetStatus(audio, `${snippets.length} extraits lus`);
+    if (activeSnippetAudio === audio) activeSnippetAudio = null;
+    audio.dataset.index = "0";
+    audio.src = snippets[0];
+    audio.currentTime = 0;
+    const nextIndex = findPlayableTrackIndex(currentTrackIndex + 1, 1);
+    if (nextIndex >= 0) {
+      renderCurrentTrack(nextIndex, { autoplaySnippets: true, stopAudio: false });
+    } else {
+      showAdvancePrompt();
+    }
+  });
+}
+
+function primeSnippetSequence(track) {
+  ensureSharedSnippetPlayer();
+  const snippets = (track.snippets || []).map(sn => `/snippets/${sn.id}/audio`);
+  sharedSnippetAudio.dataset.snippets = JSON.stringify(snippets);
+  sharedSnippetAudio.dataset.index = "0";
+  sharedSnippetAudio.pause();
+  sharedSnippetAudio.currentTime = 0;
+  sharedSnippetAudio.removeAttribute('src');
+  sharedSnippetAudio.load();
+  if (snippets.length) {
+    sharedSnippetAudio.src = snippets[0];
+  }
+  updateSnippetStatus(sharedSnippetAudio, snippets.length
+    ? `${snippets.length} extraits enchaînés`
+    : 'Aucun extrait disponible');
+}
+
+async function loadProfile() {
+  const profile = await api('/profile').catch(() => null);
+  if (!profile) return null;
+  snippetCountInput.value = profile.snippet_count;
+  snippetLengthInput.value = profile.snippet_length_sec;
+  return profile;
+}
+
+async function refreshPrelikes() {
+  const entries = await api('/prelikes').catch(() => []);
+  renderPrelikes(entries);
+  return entries;
+}
+
+async function ensureSessionStarted() {
+  if (autoStartedSession) return null;
+  autoStartedSession = true;
+  return api('/sessions', {method:'POST'});
+}
+
+function renderPrelikes(entries) {
+  if (!entries.length) {
+    prelikesBox.innerHTML = '<p class="muted">Aucun prélike pour le moment.</p>';
+    return;
+  }
+  prelikesBox.innerHTML = entries.map(entry => `
+    <article class="prelike-card" data-prelike="${entry.id}">
+      <div class="prelike-head">
+        ${entry.release?.cover_url ? `<img class="prelike-cover" src="${entry.release.cover_url}">` : ''}
+        <div>
+          <strong>${entry.track.title ?? '(sans titre)'}</strong>
+          <div class="muted">${entry.release?.artist ?? ''}</div>
+          <div class="muted">${entry.release?.title ?? ''}</div>
+        </div>
+      </div>
+      <audio controls preload="none" src="/tracks/${entry.track.id}/audio"></audio>
+      <div class="prelike-actions">
+        <button class="primary do-like">Liker</button>
+        <button class="drop-prelike">Retirer</button>
+      </div>
+    </article>`).join('');
+
+  prelikesBox.querySelectorAll('audio').forEach(wireExclusiveFullTrack);
+
+  prelikesBox.querySelectorAll('.do-like').forEach(btn => btn.onclick = async () => {
+    const card = btn.closest('.prelike-card');
+    const res = await api(`/prelikes/${card.dataset.prelike}/like`, {method:'POST'});
+    await refreshPrelikes();
+    if (res.status === 'done') setNote('Track likée sur Bandcamp.', true);
+    else setNote([res.note, res.detail].filter(Boolean).join(' — '), false);
+  });
+
+  prelikesBox.querySelectorAll('.drop-prelike').forEach(btn => btn.onclick = async () => {
+    const card = btn.closest('.prelike-card');
+    await fetch(`/prelikes/${card.dataset.prelike}`, {method:'DELETE'});
+    await refreshPrelikes();
+    setNote('Track retirée des prélikes.', true);
+  });
+}
+
+async function advanceToNextRelease({ autoplay = true } = {}) {
+  clearAdvancePrompt();
+  await api('/sessions/current/next', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({delete_email: deleteEmailOnNext}),
+  });
+  await load({ autoplay, stopAudio: true });
+}
+
+function showAdvancePrompt() {
+  if (!currentReleaseId || dismissedAdvanceReleaseId === currentReleaseId) return;
+  clearAdvancePrompt();
+  advanceRemaining = 15;
+  advanceCountdown.textContent = `Passage automatique dans ${advanceRemaining}s.`;
+  advanceModal.hidden = false;
+  advanceModal.setAttribute('aria-hidden', 'false');
+  advanceModal.style.display = 'flex';
+  advanceModal.style.pointerEvents = 'auto';
+  advanceModal.classList.remove('hidden');
+  advanceTimer = setInterval(async () => {
+    advanceRemaining -= 1;
+    if (advanceRemaining <= 0) {
+      clearAdvancePrompt();
+      await advanceToNextRelease({ autoplay: true });
+      return;
+    }
+    advanceCountdown.textContent = `Passage automatique dans ${advanceRemaining}s.`;
+  }, 1000);
+}
+
+function renderCurrentTrack(index, { autoplaySnippets = false, stopAudio = true } = {}) {
+  if (!currentTracks.length) return;
+  clearAdvancePrompt();
+  if (stopAudio) {
+    stopActiveSnippetSequence();
+    stopActiveFullTrack();
+  }
+  currentTrackIndex = Math.max(0, Math.min(index, currentTracks.length - 1));
+  const track = currentTracks[currentTrackIndex];
+  const panel = document.getElementById('track-panel');
+  panel.innerHTML = '';
+  const el = document.createElement('div');
+  el.className = 'track';
+  if (track.purchase_only) {
+    el.innerHTML = `<h3 class="muted">${track.title} · achat uniquement</h3>`;
+  } else {
+    el.innerHTML = `
+      <h3>${track.title}</h3>
+      <p><button class="like ${currentPrelikedTrackIds.has(track.id) ? 'on' : ''}" data-track="${track.id}" ${currentPrelikedTrackIds.has(track.id) ? 'disabled' : ''}>${currentPrelikedTrackIds.has(track.id) ? '✓ Préliké' : '＋ Prélike'}</button></p>
+      <p><audio class="full-track" controls preload="none" src="/tracks/${track.id}/audio"></audio>
+         <span class="muted">piste entière</span></p>
+      `;
+  }
+  panel.appendChild(el);
+
+  document.getElementById('track-counter').textContent = `${currentTrackIndex + 1}/${currentTracks.length}`;
+  document.getElementById('prev-track').disabled = currentTrackIndex <= 0;
+  document.getElementById('next-track').disabled = currentTrackIndex >= currentTracks.length - 1;
+
+  if (isPlayableTrack(track)) {
+    primeSnippetSequence(track);
+    panel.querySelector('.track').appendChild(ensureSharedSnippetPlayer());
+  }
+  panel.querySelectorAll('audio.full-track').forEach(wireExclusiveFullTrack);
+  panel.querySelectorAll('.like').forEach(btn => btn.onclick = async () => {
+    await api('/prelikes', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({track_id:+btn.dataset.track})});
+    btn.classList.add('on');
+    btn.disabled = true;
+    btn.textContent = '✓ Préliké';
+    currentPrelikedTrackIds.add(+btn.dataset.track);
+    setNote('Track ajoutée aux prélikes.', true);
+    await refreshPrelikes();
+  });
+
+  if (autoplaySnippets && isPlayableTrack(track)) {
+    if (sharedSnippetAudio && JSON.parse(sharedSnippetAudio.dataset.snippets || '[]').length) {
+      playSnippetSequence(sharedSnippetAudio, 0);
+    }
+  }
+}
+
+function renderRelease(rel, tracks, prelikedTrackIds) {
+  if (!rel) {
+    releaseBox.innerHTML = '<p class="muted">Aucune release en file.</p>';
+    return;
+  }
+  currentTracks = tracks || [];
+  currentPrelikedTrackIds = prelikedTrackIds;
+  releaseBox.innerHTML = `
+    ${rel.cover_url ? `<img class="cover" src="${rel.cover_url}">` : ''}
+    <div class="release-meta">
+      <div>
+        <h1>${rel.title ?? '(sans titre)'}</h1>
+        <p class="artist">${rel.artist ?? ''}</p>
+      </div>
+      <div class="track-nav">
+        <button id="prev-track">←</button>
+        <strong id="track-counter">0/0</strong>
+        <button id="next-track">→</button>
+      </div>
+    </div>
+    <div id="track-panel"></div>`;
+  document.getElementById('prev-track').onclick = () => renderCurrentTrack(currentTrackIndex - 1, { autoplaySnippets: false, stopAudio: true });
+  document.getElementById('next-track').onclick = () => renderCurrentTrack(currentTrackIndex + 1, { autoplaySnippets: false, stopAudio: true });
+}
+
+async function load({ autoplay = true, stopAudio = true } = {}) {
+  clearAdvancePrompt();
+  if (stopAudio) stopActiveSnippetSequence();
+  if (stopAudio) stopActiveFullTrack();
+  let sessionData = await api('/sessions/current');
+  if (!sessionData.session) {
+    const started = await ensureSessionStarted();
+    sessionData = await api('/sessions/current');
+    if (started && started.note) setNote(started.note, false);
+  }
+  const [profile, releases, prelikes] = await Promise.all([
+    loadProfile(),
+    api('/releases').catch(() => []),
+    refreshPrelikes(),
+  ]);
+  const rel = sessionData.current_release;
+  currentReleaseId = rel ? rel.id : null;
+  if (rel && dismissedAdvanceReleaseId !== rel.id) {
+    dismissedAdvanceReleaseId = null;
+  }
+  const prelikedTrackIds = new Set(prelikes.map(p => p.track.id));
+  progress.textContent = sessionData.session
+    ? `${sessionData.session.processed_count} écoutées · ${releases.length} chargées`
+    : `${releases.length} chargées`;
+  prevBtn.disabled = !sessionData.session || sessionData.session.processed_count <= 0;
+  nextBtn.disabled = !sessionData.session;
+
+  if (!rel) {
+    setNote(sessionData.session
+      ? 'Session lancée, mais aucune release prête pour le moment.'
+      : 'Aucune session active.');
+    renderRelease(null, [], prelikedTrackIds);
+    return profile;
+  }
+  setNote('');
+  const tracks = await api(`/releases/${rel.id}/tracks`).catch(() => []);
+  renderRelease(rel, tracks, prelikedTrackIds);
+  const defaultIndex = autoplay ? Math.max(0, findPlayableTrackIndex(0, 1)) : 0;
+  renderCurrentTrack(defaultIndex >= 0 ? defaultIndex : 0, { autoplaySnippets: autoplay, stopAudio: false });
+  return profile;
+}
+
+tabListen.onclick = () => showView('listen');
+tabPrelikes.onclick = async () => {
+  showView('prelikes');
+  await refreshPrelikes();
 };
-load();
+
+document.getElementById('save-profile').onclick = async () => {
+  setNote('Application des réglages et régénération des extraits chargés…', true);
+  await api('/profile', {method:'PUT', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({
+      snippet_count: +snippetCountInput.value,
+      snippet_length_sec: +snippetLengthInput.value,
+    })});
+  await api('/profile/rebuild-snippets', {method:'POST'});
+  await load({ autoplay: false, stopAudio: true });
+  setNote('Réglages appliqués. Les extraits chargés ont été régénérés.', true);
+};
+
+document.getElementById('prev').onclick = async () => {
+  clearAdvancePrompt();
+  const data = await api('/sessions/current/prev', {method:'POST'});
+  if (data.current_release) await load({ autoplay: true, stopAudio: true });
+};
+
+document.getElementById('next').onclick = async () => {
+  await advanceToNextRelease({ autoplay: true });
+};
+
+document.getElementById('stay-here').onclick = () => dismissAdvancePromptForCurrentRelease();
+document.getElementById('go-next').onclick = async () => advanceToNextRelease({ autoplay: true });
+deleteEmailToggle.onclick = () => {
+  deleteEmailOnNext = !deleteEmailOnNext;
+  syncDeleteEmailToggle();
+};
+
+syncDeleteEmailToggle();
+load({ autoplay: false, stopAudio: true });
 </script>
 <script>if("serviceWorker" in navigator){navigator.serviceWorker.register("/app/sw.js").catch(()=>{});}</script>
 </body>

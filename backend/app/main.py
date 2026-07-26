@@ -4,6 +4,9 @@ Restent dépendants de la config locale : credentials.json (Gmail) et la capture
 de l'endpoint wishlist exact (spec §15)."""
 import os
 import re
+import shutil
+import logging
+from typing import Optional
 from fastapi import FastAPI, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -11,9 +14,37 @@ from sqlmodel import Session, select
 
 from .db import init_db, get_session
 from . import models
-from .config import DEFAULTS, clamp_length
+from .config import DEFAULTS, clamp_count, clamp_length
 
 app = FastAPI(title="Bandcamp Release Snippets")
+logger = logging.getLogger(__name__)
+
+def _next_ready_release(s: Session, exclude_id: Optional[int] = None):
+    stmt = select(models.Release).where(models.Release.state == "ready")
+    if exclude_id is not None:
+        stmt = stmt.where(models.Release.id != exclude_id)
+    return s.exec(stmt.order_by(models.Release.received_at)).first()
+
+def _track_payload(s: Session, track: models.Track):
+    snips = s.exec(select(models.Snippet)
+                   .where(models.Snippet.track_id == track.id)
+                   .order_by(models.Snippet.index)).all()
+    data = track.dict()
+    data["snippets"] = [sn.dict() for sn in snips]
+    return data
+
+def _prelike_payload(s: Session, prelike: models.Prelike):
+    track = s.get(models.Track, prelike.track_id)
+    if not track:
+        return None
+    release = s.get(models.Release, track.release_id)
+    return {
+        "id": prelike.id,
+        "track_id": prelike.track_id,
+        "added_at": prelike.added_at,
+        "track": track.dict(),
+        "release": release.dict() if release else None,
+    }
 
 @app.on_event("startup")
 def _startup():
@@ -35,12 +66,22 @@ def get_profile(s: Session = Depends(get_session)):
 def put_profile(patch: dict, s: Session = Depends(get_session)):
     p = s.get(models.Profile, 1)
     for k, v in patch.items():
+        if k == "snippet_count":
+            v = clamp_count(v)
         if k == "snippet_length_sec":
             v = clamp_length(v)
         if hasattr(p, k):
             setattr(p, k, v)
     s.add(p); s.commit(); s.refresh(p)
     return p
+
+@app.post("/profile/rebuild-snippets")
+def rebuild_profile_snippets(s: Session = Depends(get_session)):
+    from .services import ingest
+    run = s.exec(select(models.SessionRun)
+                 .where(models.SessionRun.status.in_(["running", "done"]))).first()
+    ingest.rebuild_loaded_snippets(s, run.current_release_id if run else None)
+    return {"status": "done"}
 
 # ---- Sessions --------------------------------------------------------------
 @app.post("/sessions")
@@ -55,19 +96,20 @@ def start_session(s: Session = Depends(get_session)):
         s.add(run); s.commit(); s.refresh(run)
 
     note = None
-    if os.path.exists(gmail_client.CREDENTIALS_PATH):
+    ffmpeg_ok = shutil.which("ffmpeg") and shutil.which("ffprobe")
+    if not ffmpeg_ok:
+        note = "ffmpeg/ffprobe manquants — installe-les pour générer les snippets et préparer les releases"
+    elif os.path.exists(gmail_client.CREDENTIALS_PATH):
         try:
             svc = gmail_client.get_service()
-            ingest.pull_session(s, svc, p.emails_per_session)
+            ingest.ensure_ready_window(s, svc)
         except Exception as e:                       # résilience : session partielle
             note = f"ingestion interrompue: {e}"
     else:
         note = "Gmail non configuré (secrets/credentials.json manquant) — cf. spec §13"
 
     if not run.current_release_id:                   # positionne le curseur
-        nxt = s.exec(select(models.Release)
-                     .where(models.Release.state == "ready")
-                     .order_by(models.Release.received_at)).first()
+        nxt = _next_ready_release(s)
         run.current_release_id = nxt.id if nxt else None
         s.add(run); s.commit()
     return {"session": run, "note": note}
@@ -82,12 +124,13 @@ def current_session(s: Session = Depends(get_session)):
     return {"session": run, "current_release": release}
 
 @app.post("/sessions/current/next")
-def next_release(s: Session = Depends(get_session)):
+def next_release(payload: Optional[dict] = None, s: Session = Depends(get_session)):
     """Valide la release courante (listened -> corbeille) et renvoie la suivante."""
     run = s.exec(select(models.SessionRun)
                  .where(models.SessionRun.status == "running")).first()
     if not run:
         raise HTTPException(404, "no active session")
+    delete_email = True if payload is None else payload.get("delete_email", True)
     if run.current_release_id:
         cur = s.get(models.Release, run.current_release_id)
         if cur:
@@ -95,24 +138,50 @@ def next_release(s: Session = Depends(get_session)):
             cur.state = "listened"
             cur.listened_at = datetime.utcnow()
             run.processed_count += 1
-            try:                                     # corbeille du mail (§13/§3.6)
-                from .services import gmail_client
-                if os.path.exists(gmail_client.TOKEN_PATH):
-                    gmail_client.trash_message(gmail_client.get_service(),
-                                               cur.email_message_id)
-                    cur.state = "deleted"
-                    cur.email_deleted_at = datetime.utcnow()
-            except Exception:
-                pass                                 # on n'échoue pas la navigation
+            if delete_email:
+                try:                                 # corbeille du mail (§13/§3.6)
+                    from .services import gmail_client
+                    if os.path.exists(gmail_client.TOKEN_PATH):
+                        gmail_client.trash_message(gmail_client.get_service(),
+                                                   cur.email_message_id)
+                        cur.state = "deleted"
+                        cur.email_deleted_at = datetime.utcnow()
+                except Exception:
+                    pass                             # on n'échoue pas la navigation
             s.add(cur)
-    nxt = s.exec(select(models.Release)
-                 .where(models.Release.state == "ready")
-                 .order_by(models.Release.received_at)).first()
+    try:
+        from .services import ingest, gmail_client
+        if shutil.which("ffmpeg") and shutil.which("ffprobe") and os.path.exists(gmail_client.CREDENTIALS_PATH):
+            ingest.ensure_ready_window(s, gmail_client.get_service())
+    except Exception as e:
+        logger.warning("Window refresh after next failed: %s", e)
+    nxt = _next_ready_release(s, exclude_id=cur.id if run.current_release_id else None)
     run.current_release_id = nxt.id if nxt else None
     if not nxt:
         run.status = "done"
     s.add(run); s.commit()
     return {"current_release": nxt, "processed": run.processed_count}
+
+@app.post("/sessions/current/prev")
+def prev_release(s: Session = Depends(get_session)):
+    """Revient à la release précédente déjà écoutée/sautée."""
+    run = s.exec(select(models.SessionRun)
+                 .where(models.SessionRun.status.in_(["running", "done"]))).first()
+    if not run:
+        raise HTTPException(404, "no active session")
+    from .services import ingest
+    prev = ingest.latest_previous_release(s)
+    if not prev:
+        raise HTTPException(404, "no previous release")
+    prev.state = "ready"
+    prev.listened_at = None
+    prev.email_deleted_at = None
+    run.current_release_id = prev.id
+    run.status = "running"
+    if run.processed_count > 0:
+        run.processed_count -= 1
+    s.add(prev); s.add(run); s.commit()
+    return {"current_release": prev, "processed": run.processed_count}
 
 # ---- Releases & audio ------------------------------------------------------
 @app.get("/releases")
@@ -123,14 +192,7 @@ def list_releases(s: Session = Depends(get_session)):
 @app.get("/releases/{rid}/tracks")
 def release_tracks(rid: int, s: Session = Depends(get_session)):
     tracks = s.exec(select(models.Track).where(models.Track.release_id == rid)).all()
-    out = []
-    for t in tracks:
-        snips = s.exec(select(models.Snippet)
-                       .where(models.Snippet.track_id == t.id)
-                       .order_by(models.Snippet.index)).all()
-        d = t.dict(); d["snippets"] = [sn.dict() for sn in snips]
-        out.append(d)
-    return out
+    return [_track_payload(s, t) for t in tracks]
 
 @app.get("/snippets/{sid}/audio")
 def snippet_audio(sid: int, s: Session = Depends(get_session)):
@@ -179,17 +241,81 @@ def track_audio(tid: int, request: Request, s: Session = Depends(get_session)):
 # ---- Like (wishlist) -------------------------------------------------------
 @app.post("/like")
 def like(payload: dict, s: Session = Depends(get_session)):
-    """payload: {item_id, item_type}. Appelle la wishlist si l'auth Bandcamp existe."""
+    """payload: {item_id, item_type, track_id?, release_url?}."""
     from datetime import datetime
     from .services import bandcamp
-    act = models.WishlistAction(track_id=payload.get("item_id"), status="pending")
+    act = models.WishlistAction(track_id=payload.get("track_id") or payload.get("item_id"),
+                                status="pending")
     s.add(act); s.commit(); s.refresh(act)
     try:
-        bandcamp.wishlist_add(payload.get("item_id"), payload.get("item_type", "t"))
+        bandcamp.wishlist_add(payload.get("item_id"), payload.get("item_type", "track"),
+                              release_url=payload.get("release_url"),
+                              track_id=payload.get("track_id"))
         act.status = "done"; act.acted_at = datetime.utcnow()
         s.add(act); s.commit()
         return {"status": "done", "action_id": act.id}
     except Exception as e:
+        act.status = "error"; act.error_msg = str(e)
+        s.add(act); s.commit()
+        return {"status": "pending", "action_id": act.id,
+                "note": "auth/endpoint wishlist à finaliser (spec §15)", "detail": str(e)}
+
+# ---- Prelikes ---------------------------------------------------------------
+@app.get("/prelikes")
+def list_prelikes(s: Session = Depends(get_session)):
+    items = s.exec(select(models.Prelike).order_by(models.Prelike.added_at.desc())).all()
+    return [p for p in (_prelike_payload(s, item) for item in items) if p]
+
+@app.post("/prelikes")
+def add_prelike(payload: dict, s: Session = Depends(get_session)):
+    track_id = payload.get("track_id")
+    if not track_id:
+        raise HTTPException(400, "track_id required")
+    track = s.get(models.Track, int(track_id))
+    if not track:
+        raise HTTPException(404, "track not found")
+    existing = s.exec(select(models.Prelike)
+                      .where(models.Prelike.track_id == int(track_id))).first()
+    if existing:
+        return {"status": "exists", "prelike": _prelike_payload(s, existing)}
+    item = models.Prelike(track_id=int(track_id))
+    s.add(item); s.commit(); s.refresh(item)
+    return {"status": "queued", "prelike": _prelike_payload(s, item)}
+
+@app.delete("/prelikes/{prelike_id}")
+def remove_prelike(prelike_id: int, s: Session = Depends(get_session)):
+    item = s.get(models.Prelike, prelike_id)
+    if not item:
+        raise HTTPException(404, "prelike not found")
+    s.delete(item); s.commit()
+    return {"status": "removed"}
+
+@app.post("/prelikes/{prelike_id}/like")
+def like_prelike(prelike_id: int, s: Session = Depends(get_session)):
+    from datetime import datetime
+    from .services import bandcamp
+    item = s.get(models.Prelike, prelike_id)
+    if not item:
+        raise HTTPException(404, "prelike not found")
+    track = s.get(models.Track, item.track_id)
+    if not track:
+        raise HTTPException(404, "track not found")
+    release = s.get(models.Release, track.release_id)
+    act = models.WishlistAction(track_id=track.id, status="pending")
+    s.add(act); s.commit(); s.refresh(act)
+    try:
+        logger.info("Processing prelike like for track_id=%s release_id=%s",
+                    track.id, track.release_id)
+        bandcamp.wishlist_add(track.item_id or track.id, track.item_type or "track",
+                              release_url=release.url if release else None,
+                              track_id=track.id)
+        act.status = "done"; act.acted_at = datetime.utcnow()
+        s.add(act)
+        s.delete(item)
+        s.commit()
+        return {"status": "done", "action_id": act.id}
+    except Exception as e:
+        logger.warning("Prelike like failed for track_id=%s: %s", track.id, e)
         act.status = "error"; act.error_msg = str(e)
         s.add(act); s.commit()
         return {"status": "pending", "action_id": act.id,

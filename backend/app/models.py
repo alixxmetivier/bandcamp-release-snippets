@@ -49,6 +49,11 @@ class WishlistAction(SQLModel, table=True):
     error_msg: Optional[str] = None
     acted_at: Optional[datetime] = None
 
+class Prelike(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    track_id: int = Field(index=True, unique=True)
+    added_at: datetime = Field(default_factory=datetime.utcnow)
+
 class SessionRun(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     started_at: datetime = Field(default_factory=datetime.utcnow)

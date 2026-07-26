@@ -3,7 +3,8 @@ import json
 import os
 from pathlib import Path
 
-SECRETS_DIR = Path("secrets")
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+SECRETS_DIR = BACKEND_DIR / "secrets"
 KEY_PATH = SECRETS_DIR / "fernet.key"
 
 def _fernet():

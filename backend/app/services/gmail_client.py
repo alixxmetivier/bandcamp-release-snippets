@@ -3,9 +3,11 @@ import base64
 import os
 import re
 
+from .secrets_store import SECRETS_DIR
+
 SCOPES = ["https://www.googleapis.com/auth/gmail.modify"]
-CREDENTIALS_PATH = "secrets/credentials.json"
-TOKEN_PATH = "secrets/token.json"
+CREDENTIALS_PATH = str(SECRETS_DIR / "credentials.json")
+TOKEN_PATH = str(SECRETS_DIR / "token.json")
 
 BASE_QUERY = 'from:noreply@bandcamp.com subject:"New release from"'
 _ALBUM_RE = re.compile(r'https?://[^"\'\s<>]+bandcamp\.com/(?:album|track)/[^"\'\s<>]+')
