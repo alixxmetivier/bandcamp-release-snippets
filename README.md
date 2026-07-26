@@ -1,19 +1,25 @@
 # Bandcamp Release Snippets & Wishlist
 
-Parcourt les mails de sortie Bandcamp (Gmail), génère des extraits audio courts par piste
-(+ lecture intégrale), les fait écouter depuis une interface (PC + mobile via tunnel),
-et permet de liker (wishlist) la track en un clic.
+Parcourt les mails de sortie Bandcamp (Gmail), génère des extraits audio courts par
+piste (+ lecture intégrale), les fait écouter depuis une interface (PC + mobile via
+tunnel), et permet de liker (wishlist) la track en un clic.
 
 Spec complète (v0.5, prête à coder) : [`docs/spec.md`](docs/spec.md).
 
-## État (scaffold)
-- [x] Découpage snippets (ffmpeg) — implémenté et testé
-- [x] Parsing `data-tralbum` d'une page release — implémenté
-- [x] Construction requête Gmail + extraction de l'URL de release — implémenté
-- [x] Modèle de données + routes API (squelette)
-- [ ] OAuth Gmail (à câbler en local)
-- [ ] Endpoint wishlist Bandcamp (à capturer depuis l'onglet Réseau — voir spec §3.5)
-- [ ] Front complet + PWA + tunnel
+## État
+Implémenté et testé :
+- [x] Découpage snippets ffmpeg (`-c copy`), positions 15/38/62/85 % + garde-fous
+- [x] Parsing `data-tralbum` (détection des pistes « achat uniquement »)
+- [x] Client Gmail : OAuth desktop, listing, décodage HTML, extraction release+pochette, corbeille
+- [x] Fetch + download Bandcamp (idempotent) + orchestrateur d'ingestion (retry/backoff)
+- [x] Coffre chiffré des secrets (Fernet)
+- [x] API FastAPI complète : profil, sessions, next, releases, audio snippet, piste entière (Range), like
+- [x] Front « une release à la fois » + PWA (manifest + service worker)
+
+À finaliser en local (dépend de tes accès) :
+- [ ] `secrets/credentials.json` (projet Google Cloud + API Gmail) pour activer l'ingestion
+- [ ] Endpoint wishlist exact à **capturer** (DevTools) — plumbing prêt, cf. spec §15
+- [ ] Import de l'auth Bandcamp (cookies + fan_id + crumb) dans le coffre chiffré
 
 ## Démarrage
 ```bash
@@ -23,8 +29,21 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 # UI : http://localhost:8000  (mobile : via tunnel Tailscale)
 ```
+L'app démarre même sans configuration : `POST /sessions` renverra simplement une note
+« Gmail non configuré » et `/like` restera `pending` tant que l'auth Bandcamp n'est pas importée.
+
+## Configuration
+1. **Gmail** — Google Cloud : activer l'API Gmail, créer un OAuth client *Desktop*,
+   déposer `credentials.json` dans `backend/secrets/`. Au premier `POST /sessions`,
+   le consentement s'ouvre et `token.json` est créé (scope `gmail.modify`). Cf. spec §13.
+2. **Wishlist** — capturer l'endpoint du cœur (spec §15), ajuster `WISHLIST_URL`/payload
+   dans `app/services/bandcamp.py`, puis importer l'auth :
+   ```python
+   from app.services.secrets_store import save_json
+   save_json("bandcamp_auth.enc", {"fan_id": 123, "crumb": "…", "cookies": {"identity": "…"}})
+   ```
+3. **Mobile** — Tailscale sur le PC + le téléphone, puis accès `http://<machine>.<tailnet>.ts.net:8000`. Cf. spec §18.
 
 ## Prérequis
 - Python 3.10+
 - `ffmpeg` / `ffprobe` dans le PATH
-- Un projet Google Cloud avec l'API Gmail activée (OAuth desktop) — cf. spec §8

@@ -1,9 +1,11 @@
 """API FastAPI (API-first, cf. spec §3.4 / §5).
-Les routes lecture/écoute/wishlist/profil sont câblées ; l'ingestion Gmail live
-et l'endpoint wishlist restent des TODO (dépendent d'OAuth / capture réseau)."""
+Ingestion Gmail, lecture/écoute (avec Range), like et profil câblés.
+Restent dépendants de la config locale : credentials.json (Gmail) et la capture
+de l'endpoint wishlist exact (spec §15)."""
 import os
-from fastapi import FastAPI, Depends, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse
+import re
+from fastapi import FastAPI, Depends, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from sqlmodel import Session, select
 
@@ -43,14 +45,32 @@ def put_profile(patch: dict, s: Session = Depends(get_session)):
 # ---- Sessions --------------------------------------------------------------
 @app.post("/sessions")
 def start_session(s: Session = Depends(get_session)):
-    """Démarre/reprend une session. TODO: brancher l'ingestion Gmail réelle."""
+    """Démarre/reprend une session : pull Gmail -> résolution -> snippets."""
+    from .services import ingest, gmail_client
     p = s.get(models.Profile, 1)
     run = s.exec(select(models.SessionRun)
                  .where(models.SessionRun.status == "running")).first()
     if not run:
         run = models.SessionRun(target_count=p.emails_per_session)
         s.add(run); s.commit(); s.refresh(run)
-    return run  # ingestion Gmail -> voir services.gmail_client (TODO OAuth)
+
+    note = None
+    if os.path.exists(gmail_client.CREDENTIALS_PATH):
+        try:
+            svc = gmail_client.get_service()
+            ingest.pull_session(s, svc, p.emails_per_session)
+        except Exception as e:                       # résilience : session partielle
+            note = f"ingestion interrompue: {e}"
+    else:
+        note = "Gmail non configuré (secrets/credentials.json manquant) — cf. spec §13"
+
+    if not run.current_release_id:                   # positionne le curseur
+        nxt = s.exec(select(models.Release)
+                     .where(models.Release.state == "ready")
+                     .order_by(models.Release.received_at)).first()
+        run.current_release_id = nxt.id if nxt else None
+        s.add(run); s.commit()
+    return {"session": run, "note": note}
 
 @app.get("/sessions/current")
 def current_session(s: Session = Depends(get_session)):
@@ -71,10 +91,20 @@ def next_release(s: Session = Depends(get_session)):
     if run.current_release_id:
         cur = s.get(models.Release, run.current_release_id)
         if cur:
+            from datetime import datetime
             cur.state = "listened"
-            s.add(cur)
+            cur.listened_at = datetime.utcnow()
             run.processed_count += 1
-            # TODO: gmail_client.trash_message(service, cur.email_message_id)
+            try:                                     # corbeille du mail (§13/§3.6)
+                from .services import gmail_client
+                if os.path.exists(gmail_client.TOKEN_PATH):
+                    gmail_client.trash_message(gmail_client.get_service(),
+                                               cur.email_message_id)
+                    cur.state = "deleted"
+                    cur.email_deleted_at = datetime.utcnow()
+            except Exception:
+                pass                                 # on n'échoue pas la navigation
+            s.add(cur)
     nxt = s.exec(select(models.Release)
                  .where(models.Release.state == "ready")
                  .order_by(models.Release.received_at)).first()
@@ -109,22 +139,61 @@ def snippet_audio(sid: int, s: Session = Depends(get_session)):
         raise HTTPException(404, "snippet not found")
     return FileResponse(snip.file_path, media_type="audio/mpeg")
 
+def _range_response(path: str, request: Request):
+    """Sert un fichier en supportant l'en-tête Range (seek audio). Cf. spec §19."""
+    size = os.path.getsize(path)
+    rng = request.headers.get("range")
+    if not rng:
+        return FileResponse(path, media_type="audio/mpeg")
+    m = re.match(r"bytes=(\d+)-(\d*)", rng)
+    if not m:
+        return FileResponse(path, media_type="audio/mpeg")
+    start = int(m.group(1))
+    end = int(m.group(2)) if m.group(2) else size - 1
+    end = min(end, size - 1)
+    length = end - start + 1
+
+    def body():
+        with open(path, "rb") as f:
+            f.seek(start)
+            remaining = length
+            while remaining > 0:
+                chunk = f.read(min(65536, remaining))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+                yield chunk
+
+    headers = {"Content-Range": f"bytes {start}-{end}/{size}",
+               "Accept-Ranges": "bytes", "Content-Length": str(length)}
+    return StreamingResponse(body(), status_code=206,
+                             media_type="audio/mpeg", headers=headers)
+
 @app.get("/tracks/{tid}/audio")
-def track_audio(tid: int, s: Session = Depends(get_session)):
+def track_audio(tid: int, request: Request, s: Session = Depends(get_session)):
     t = s.get(models.Track, tid)
     if not t or not t.full_file_path or not os.path.exists(t.full_file_path):
         raise HTTPException(404, "track audio not found")
-    # NOTE: FileResponse gère l'en-tête Accept-Ranges pour le seek.
-    return FileResponse(t.full_file_path, media_type="audio/mpeg")
+    return _range_response(t.full_file_path, request)
 
 # ---- Like (wishlist) -------------------------------------------------------
 @app.post("/like")
 def like(payload: dict, s: Session = Depends(get_session)):
-    """payload: {item_id, item_type}. TODO: brancher services.bandcamp.wishlist_add."""
+    """payload: {item_id, item_type}. Appelle la wishlist si l'auth Bandcamp existe."""
+    from datetime import datetime
+    from .services import bandcamp
     act = models.WishlistAction(track_id=payload.get("item_id"), status="pending")
     s.add(act); s.commit(); s.refresh(act)
-    return {"status": "pending", "note": "endpoint wishlist à capturer (spec §3.5)",
-            "action_id": act.id}
+    try:
+        bandcamp.wishlist_add(payload.get("item_id"), payload.get("item_type", "t"))
+        act.status = "done"; act.acted_at = datetime.utcnow()
+        s.add(act); s.commit()
+        return {"status": "done", "action_id": act.id}
+    except Exception as e:
+        act.status = "error"; act.error_msg = str(e)
+        s.add(act); s.commit()
+        return {"status": "pending", "action_id": act.id,
+                "note": "auth/endpoint wishlist à finaliser (spec §15)", "detail": str(e)}
 
 # ---- Front -----------------------------------------------------------------
 _here = os.path.dirname(__file__)

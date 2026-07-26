@@ -1,28 +1,81 @@
-"""Ingestion Gmail : requête, extraction de l'URL de release, mise à la corbeille.
-Cf. spec §3.1 / §3.6."""
+"""Ingestion Gmail : OAuth, listing, extraction, corbeille. Cf. spec §3.1/§3.6/§13."""
+import base64
+import os
 import re
+
+SCOPES = ["https://www.googleapis.com/auth/gmail.modify"]
+CREDENTIALS_PATH = "secrets/credentials.json"
+TOKEN_PATH = "secrets/token.json"
 
 BASE_QUERY = 'from:noreply@bandcamp.com subject:"New release from"'
 _ALBUM_RE = re.compile(r'https?://[^"\'\s<>]+bandcamp\.com/(?:album|track)/[^"\'\s<>]+')
+_IMG_RE = re.compile(r'<img[^>]+src="([^"]+bcbits\.com[^"]+)"')
 
 def build_query(lookback_days: int = 30) -> str:
     return f'{BASE_QUERY} newer_than:{lookback_days}d'
 
 def extract_release_url(html: str):
-    """Prend le lien de la pochette (utm_source=album_release), pas le 'Buy Link'."""
+    """Lien de la pochette (utm_source=album_release), pas le 'Buy Link'."""
     urls = _ALBUM_RE.findall(html or "")
     for u in urls:
         if "utm_source=album_release" in u:
-            return u.split("?")[0]        # on garde l'URL propre pour le fetch
+            return u.split("?")[0]
     return urls[0].split("?")[0] if urls else None
 
-# --- Câblage OAuth (à finaliser en local) -----------------------------------
-# from google_auth_oauthlib.flow import InstalledAppFlow
-# from googleapiclient.discovery import build
-# SCOPES = ["https://www.googleapis.com/auth/gmail.modify"]
-#
-# def get_service(): ...        # OAuth desktop -> token.json
-# def list_release_messages(service, query): ...   # users.messages.list
-# def get_message_html(service, msg_id): ...       # décoder le body HTML
-# def trash_message(service, msg_id):              # users.messages.trash
-#     service.users().messages().trash(userId="me", id=msg_id).execute()
+def extract_cover_url(html: str):
+    m = _IMG_RE.search(html or "")
+    return m.group(1) if m else None
+
+# --- OAuth desktop (§13) ----------------------------------------------------
+def get_service():
+    from google.oauth2.credentials import Credentials
+    from google_auth_oauthlib.flow import InstalledAppFlow
+    from google.auth.transport.requests import Request
+    from googleapiclient.discovery import build
+    creds = None
+    if os.path.exists(TOKEN_PATH):
+        creds = Credentials.from_authorized_user_file(TOKEN_PATH, SCOPES)
+    if not creds or not creds.valid:
+        if creds and creds.expired and creds.refresh_token:
+            creds.refresh(Request())
+        else:
+            flow = InstalledAppFlow.from_client_secrets_file(CREDENTIALS_PATH, SCOPES)
+            creds = flow.run_local_server(port=0)
+        with open(TOKEN_PATH, "w") as f:
+            f.write(creds.to_json())
+        os.chmod(TOKEN_PATH, 0o600)
+    return build("gmail", "v1", credentials=creds)
+
+def list_release_message_ids(service, lookback_days=30, limit=50):
+    ids, page, q = [], None, build_query(lookback_days)
+    while len(ids) < limit:
+        resp = service.users().messages().list(
+            userId="me", q=q, pageToken=page,
+            maxResults=min(100, limit - len(ids))).execute()
+        ids += [m["id"] for m in resp.get("messages", [])]
+        page = resp.get("nextPageToken")
+        if not page:
+            break
+    return ids[:limit]
+
+def _walk_parts(payload):
+    if "parts" in payload:
+        for p in payload["parts"]:
+            yield from _walk_parts(p)
+    else:
+        yield payload.get("mimeType"), payload.get("body", {}).get("data")
+
+def get_message(service, msg_id):
+    msg = service.users().messages().get(userId="me", id=msg_id, format="full").execute()
+    headers = {h["name"]: h["value"] for h in msg["payload"].get("headers", [])}
+    html = None
+    for mime, data in _walk_parts(msg["payload"]):
+        if mime == "text/html" and data:
+            html = base64.urlsafe_b64decode(data).decode("utf-8", "replace")
+            break
+    return dict(id=msg_id, subject=headers.get("Subject"), date=headers.get("Date"),
+                html=html, release_url=extract_release_url(html or ""),
+                cover_url=extract_cover_url(html or ""))
+
+def trash_message(service, msg_id):
+    return service.users().messages().trash(userId="me", id=msg_id).execute()

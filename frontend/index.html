@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bandcamp Snippets</title>
+<link rel="manifest" href="/app/manifest.webmanifest">
+<meta name="theme-color" content="#5b8cff">
 <style>
   :root { color-scheme: light dark; }
   body { font-family: system-ui, sans-serif; max-width: 720px; margin: 0 auto;
@@ -82,5 +84,6 @@ document.getElementById('next').onclick = async () => {
 };
 load();
 </script>
+<script>if("serviceWorker" in navigator){navigator.serviceWorker.register("/app/sw.js").catch(()=>{});}</script>
 </body>
 </html>
