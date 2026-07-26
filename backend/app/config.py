@@ -2,6 +2,8 @@
 from dataclasses import dataclass
 
 # Bornes / défauts (cf. spec §7)
+SNIPPET_COUNT_MIN = 1
+SNIPPET_COUNT_MAX = 8
 SNIPPET_LENGTH_MIN = 15
 SNIPPET_LENGTH_MAX = 45
 DEFAULTS = dict(
@@ -16,6 +18,9 @@ DEFAULTS = dict(
 
 def clamp_length(v: int) -> int:
     return max(SNIPPET_LENGTH_MIN, min(SNIPPET_LENGTH_MAX, int(v)))
+
+def clamp_count(v: int) -> int:
+    return max(SNIPPET_COUNT_MIN, min(SNIPPET_COUNT_MAX, int(v)))
 
 def snippet_start_positions(n: int, start_pct=15, end_pct=85):
     """Positions (en % de la durée) du DEBUT de chaque snippet, réparties uniformément.

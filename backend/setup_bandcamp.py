@@ -9,6 +9,6 @@ from app.services.bandcamp_setup import capture_auth
 
 if __name__ == "__main__":
     print("Ouverture du navigateur — connecte-toi à Bandcamp, je m'occupe du reste…")
-    res = capture_auth()
+    res = capture_auth(verbose=True)
     print(f"OK — auth sauvegardée (chiffrée). fan_id={res['fan_id']} "
           f"| cookies={res['cookie_count']}")

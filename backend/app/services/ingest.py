@@ -1,7 +1,9 @@
 """Ingestion d'une session : Gmail -> Bandcamp -> snippets -> DB.
 Cf. spec §3.6 / §13 / §14. Idempotent et reprenable."""
 import os
+import shutil
 from datetime import datetime
+from typing import Optional, Set
 from sqlmodel import select
 
 from .. import models
@@ -9,6 +11,134 @@ from . import gmail_client, bandcamp, snippets
 from .http_util import with_retry
 
 AUDIO_ROOT = "data/audio"
+WINDOW_SIZE = 4
+
+def _track_dir(release_id: int, track_id: int) -> str:
+    return os.path.join(AUDIO_ROOT, str(release_id), str(track_id))
+
+def _delete_file(path: Optional[str]):
+    if path and os.path.exists(path):
+        os.remove(path)
+
+def _cleanup_empty_dirs(path: str):
+    cur = os.path.abspath(path)
+    root = os.path.abspath(AUDIO_ROOT)
+    while cur.startswith(root) and cur != root:
+        if os.path.isdir(cur) and not os.listdir(cur):
+            os.rmdir(cur)
+            cur = os.path.dirname(cur)
+            continue
+        break
+
+def _clear_track_snippets(session, track_id: int):
+    snips = session.exec(select(models.Snippet)
+                        .where(models.Snippet.track_id == track_id)).all()
+    for sn in snips:
+        _delete_file(sn.file_path)
+        session.delete(sn)
+
+def _ensure_full_track(session, track):
+    if track.full_file_path and os.path.exists(track.full_file_path):
+        return track.full_file_path
+    if not track.stream_url:
+        return None
+    full = bandcamp.download_track(track.stream_url,
+                                   os.path.join(_track_dir(track.release_id, track.id), "full.mp3"))
+    track.full_file_path = full
+    session.merge(track)
+    return full
+
+def regenerate_track_snippets(session, track, profile):
+    _clear_track_snippets(session, track.id)
+    if track.purchase_only or not track.stream_url:
+        session.merge(track)
+        return
+    full = _ensure_full_track(session, track)
+    if not full:
+        session.merge(track)
+        return
+    dur = track.duration_sec or snippets.probe_duration(full)
+    for sn in snippets.make_snippets(full, _track_dir(track.release_id, track.id), dur,
+                                     profile.snippet_count, profile.snippet_length_sec):
+        session.add(models.Snippet(track_id=track.id, index=sn["index"],
+                    start_sec=sn["start_sec"], length_sec=sn["length_sec"],
+                    file_path=sn["file_path"]))
+    session.merge(track)
+
+def rebuild_loaded_snippets(session, current_release_id: Optional[int] = None):
+    profile = session.get(models.Profile, 1)
+    keep_ids = set()
+    if current_release_id:
+        keep_ids.add(current_release_id)
+    prev = latest_previous_release(session)
+    if prev:
+        keep_ids.add(prev.id)
+    ready_ids = session.exec(select(models.Release.id)
+               .where(models.Release.state == "ready")
+               .order_by(models.Release.received_at)).all()
+    keep_ids.update(ready_ids[:WINDOW_SIZE])
+    for rid in sorted(keep_ids):
+        tracks = session.exec(select(models.Track).where(models.Track.release_id == rid)).all()
+        for track in tracks:
+            regenerate_track_snippets(session, track, profile)
+    session.commit()
+
+def cleanup_release_local_data(session, release_id: int, protected_track_ids: Optional[Set[int]] = None):
+    protected_track_ids = protected_track_ids or set()
+    tracks = session.exec(select(models.Track).where(models.Track.release_id == release_id)).all()
+    for track in tracks:
+        _clear_track_snippets(session, track.id)
+        if track.id not in protected_track_ids:
+            _delete_file(track.full_file_path)
+            if track.full_file_path:
+                _cleanup_empty_dirs(os.path.dirname(track.full_file_path))
+            track.full_file_path = None
+        session.merge(track)
+    release_dir = os.path.join(AUDIO_ROOT, str(release_id))
+    if os.path.isdir(release_dir) and not os.listdir(release_dir):
+        shutil.rmtree(release_dir, ignore_errors=True)
+    session.commit()
+
+def latest_previous_release(session):
+    releases = session.exec(select(models.Release)
+                           .where(models.Release.state.in_(["listened", "deleted"]))
+                           .order_by(models.Release.listened_at.desc(),
+                                     models.Release.email_deleted_at.desc(),
+                                     models.Release.received_at.desc())).all()
+    return releases[0] if releases else None
+
+def prune_release_history(session):
+    prev = latest_previous_release(session)
+    keep_id = prev.id if prev else None
+    protected_track_ids = {
+        row[0] for row in session.exec(select(models.Prelike.track_id)).all()
+    }
+    old = session.exec(select(models.Release)
+                      .where(models.Release.state.in_(["listened", "deleted"]))
+                      .order_by(models.Release.received_at)).all()
+    for rel in old:
+        if keep_id and rel.id == keep_id:
+            continue
+        cleanup_release_local_data(session, rel.id, protected_track_ids)
+
+def ensure_ready_window(session, service=None):
+    prune_release_history(session)
+    prev = latest_previous_release(session)
+    desired_ready = WINDOW_SIZE - (1 if prev else 0)
+    ready_count = session.exec(select(models.Release)
+                               .where(models.Release.state == "ready")).all()
+    ready_count = len(ready_count)
+    if ready_count >= desired_ready:
+        return ready_count
+    needed = desired_ready - ready_count
+    retried = retry_pending_releases(session, needed)
+    ready_count = len(session.exec(select(models.Release)
+                                   .where(models.Release.state == "ready")).all())
+    needed = desired_ready - ready_count
+    if needed > 0 and service is not None:
+        pull_session(session, service, needed)
+    return len(session.exec(select(models.Release)
+                            .where(models.Release.state == "ready")).all())
 
 @with_retry(tries=3)
 def _resolve_and_store(session, release):
@@ -26,7 +156,7 @@ def _resolve_and_store(session, release):
         tr = models.Track(
             id=t["track_id"], release_id=release.id, title=t["title"],
             stream_url=t["stream_url"], duration_sec=t["duration_sec"],
-            item_id=info["item_id"], item_type=info["item_type"],
+            item_id=t["item_id"], item_type=t["item_type"],
             purchase_only=t["purchase_only"],
         )
         tr = session.merge(tr)
@@ -60,7 +190,8 @@ def _resolve_and_store(session, release):
 def pull_session(session, service, limit: int) -> int:
     """Récupère jusqu'à `limit` mails NON traités, résout et prépare les snippets."""
     profile = session.get(models.Profile, 1)
-    ids = gmail_client.list_release_message_ids(service, profile.gmail_lookback_days, limit * 3)
+    ids = gmail_client.list_release_message_ids(service, profile.gmail_lookback_days,
+                                                max(limit * 10, 40))
     processed = 0
     for mid in ids:
         if processed >= limit:
@@ -78,6 +209,23 @@ def pull_session(session, service, limit: int) -> int:
         try:
             _resolve_and_store(session, rel)
         except Exception as e:  # résilience : une release en échec ne bloque pas la session
+            rel.state = "error"
+            session.add(rel); session.commit()
+        processed += 1
+    return processed
+
+def retry_pending_releases(session, limit: int) -> int:
+    """Retente les releases déjà en file (`queued`/`error`) avant de lire Gmail."""
+    pending = session.exec(select(models.Release)
+                           .where(models.Release.state.in_(["queued", "error"]))
+                           .order_by(models.Release.received_at)).all()
+    processed = 0
+    for rel in pending:
+        if processed >= limit:
+            break
+        try:
+            _resolve_and_store(session, rel)
+        except Exception:
             rel.state = "error"
             session.add(rel); session.commit()
         processed += 1
