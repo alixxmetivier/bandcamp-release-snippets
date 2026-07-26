@@ -4,7 +4,7 @@ Parcourt les mails de sortie Bandcamp (Gmail), génère des extraits audio court
 (+ lecture intégrale), les fait écouter depuis une interface (PC + mobile via tunnel),
 et permet de liker (wishlist) la track en un clic.
 
-Spec complète : [`docs/spec.md`](docs/spec.md).
+Spec complète (v0.5, prête à coder) : [`docs/spec.md`](docs/spec.md).
 
 ## État (scaffold)
 - [x] Découpage snippets (ffmpeg) — implémenté et testé

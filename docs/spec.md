@@ -1,6 +1,7 @@
 # Spec — Bandcamp Release Snippets & Wishlist
 
-**Version :** 0.4 (brouillon)
+**Version :** 0.5 (prêt à coder)
+*(0.5 ajoute le détail d'implémentation des jalons restants : §13–§21.)*
 **But :** parcourir les mails de sortie Bandcamp, générer des extraits audio courts pour chaque piste (+ écoute de la piste entière depuis le début), les écouter depuis une interface (PC + mobile), et liker (wishlist) la track en un clic.
 
 ---
@@ -180,3 +181,112 @@ Réglages persistés dans le **profil** (éditables depuis l'UI) :
 4. ~~Stockage des cookies Bandcamp~~ ✅ résolu : **fichier local chiffré**.
 
 *Toutes les questions ouvertes sont tranchées — la spec est prête pour le dev.*
+
+---
+
+## 13. Flux Gmail détaillé (OAuth + parsing)
+
+**Mise en place Google Cloud** (une fois) : créer un projet → activer **Gmail API** → écran de consentement OAuth (type *External*, mode *Test*, ajouter ton adresse en *test user*) → créer des identifiants **OAuth client « Desktop app »** → télécharger `credentials.json` (dans `secrets/`).
+
+**Scope** : `https://www.googleapis.com/auth/gmail.modify` (lecture + corbeille).
+
+**Flux d'auth** : `InstalledAppFlow.from_client_secrets_file(credentials.json, SCOPES).run_local_server(port=0)` → stocke `token.json` (rafraîchissement automatique ensuite, pas de re-login).
+
+**Listing** : `users().messages().list(userId="me", q=build_query(lookback))`, paginer via `nextPageToken`, s'arrêter à `emails_per_session` mails **non déjà traités** (dédup par `message_id` en base).
+
+**Lecture d'un mail** : `users().messages().get(id, format="full")`. Le corps HTML est dans les parts MIME `text/html` (payload en base64url → décoder ; parcourir `payload.parts` pour le multipart). En extraire :
+- l'**URL de release** (lien `utm_source=album_release`, cf. §3.1) ;
+- l'**URL de la pochette** (`<img>` du mail) → `cover_url`.
+
+**Corbeille après écoute** : `users().messages().trash(userId="me", id=msg_id)` (réversible).
+
+---
+
+## 14. Résolution & téléchargement Bandcamp
+
+- **Fetch page** : GET avec `User-Agent` de navigateur + `Accept-Language` ; timeout + retries.
+- **Parse `data-tralbum`** (implémenté) → tracks + `item_id`/`item_type`. Lire aussi `play_cap_data` si présent.
+- **Pistes purchase-only** : `file` vide → `purchase_only=True`, pas de snippet ni de download.
+- **Download mp3-128** : GET du `stream_url` (CDN `t4.bcbits.com`) → `data/audio/<release_id>/<track_id>/full.mp3`. Si la durée manque dans le JSON, la lire via `ffprobe`.
+- **Idempotence** : si `full.mp3` existe déjà, ne pas re-télécharger ; si les snippets existent, ne pas re-découper.
+
+---
+
+## 15. Procédure de capture de l'endpoint wishlist (le « like »)
+
+L'endpoint interne n'est pas documenté → **à capturer une fois** :
+1. Se connecter sur bandcamp.com, ouvrir DevTools → onglet **Réseau** (filtre *Fetch/XHR*).
+2. Cliquer le **cœur** (wishlist) d'une release → repérer le **POST** vers `bandcamp.com/api/fancollection/1/…`.
+3. Relever : URL exacte, **payload JSON** (`fan_id`, id de l'item, type `a`/`t`, éventuel `crumb`/`ref`), en-têtes (`Cookie`, `X-Requested-With`, `Referer`).
+4. Récupérer `fan_id` et `crumb` depuis la page (souvent dans `#pagedata` `data-blob` → `fan_data.fan_id` / `crumb`).
+5. Implémenter `services.bandcamp.wishlist_add()` avec ces éléments, **module isolé** pour correction rapide si Bandcamp change.
+6. Vérif de l'état liké via la lecture `wishlist_items` / `collection_items` (connue).
+
+---
+
+## 16. Stockage & arborescence
+
+```
+data/
+  app.db
+  audio/<release_id>/<track_id>/full.mp3
+  audio/<release_id>/<track_id>/snip_1.mp3 …
+secrets/                      # hors git (.gitignore)
+  credentials.json  token.json
+  bandcamp_cookies.enc  fernet.key
+```
+Quand `keep_full_track=false` : supprimer `full.mp3` après génération des snippets.
+
+---
+
+## 17. Sécurité (détail)
+
+- `credentials.json`, `token.json`, cookies : dans `secrets/`, **jamais commités**.
+- Cookies Bandcamp **chiffrés** via `cryptography.Fernet` ; clé dans `secrets/fernet.key` (perms `600`).
+- Le backend n'est joignable **que via le tunnel** ; pas d'exposition publique directe.
+- Aucun secret dans les logs ni dans les messages d'erreur renvoyés par l'API.
+
+---
+
+## 18. Déploiement & tunnel (détail Tailscale)
+
+1. Installer **Tailscale** sur le PC **et** le téléphone (même tailnet), `tailscale up`.
+2. Lancer `uvicorn app.main:app --host 0.0.0.0 --port 8000`.
+3. Depuis le téléphone : `http://<machine>.<tailnet>.ts.net:8000` (MagicDNS) ou `http://<ip-tailscale>:8000`.
+4. **PWA** : ajouter `manifest.webmanifest` + un service worker minimal (cache du shell) pour « installer » l'app ; l'audio reste servi par le backend.
+5. *(option)* service **systemd** pour lancer au démarrage.
+
+---
+
+## 19. Contrats d'API (schémas de réponse)
+
+| Endpoint | Réponse |
+|---|---|
+| `GET /profile` | `Profile` |
+| `PUT /profile` `{patch}` | `Profile` (longueur bornée 15–45) |
+| `POST /sessions` | `SessionRun` |
+| `GET /sessions/current` | `{ session, current_release }` |
+| `POST /sessions/current/next` | `{ current_release, processed }` |
+| `GET /releases` | `[Release]` (états `queued`/`ready`) |
+| `GET /releases/{id}/tracks` | `[Track + snippets[]]` |
+| `GET /snippets/{id}/audio` | `audio/mpeg` |
+| `GET /tracks/{id}/audio` | `audio/mpeg` (supporte `Range`) |
+| `POST /like` `{item_id,item_type}` | `{ status, action_id }` |
+
+---
+
+## 20. Gestion d'erreurs & résilience
+
+- **Retries + backoff** sur fetch page, download audio et appels Gmail.
+- Piste sans flux → skip proprement ; la release reste consultable.
+- Crash pendant l'ingestion : les releases déjà `ready` restent en file ; **reprise idempotente**.
+- **Rate limiting** : petite pause entre appels Bandcamp pour éviter tout blocage.
+- Échec de résolution → `state="error"` + message stocké, re-tentable.
+
+---
+
+## 21. Hors périmètre (non-goals)
+
+- Téléchargement d'albums complets, achats, formats lossless.
+- Multi-utilisateurs / hébergement public.
+- Lecture des pistes « achat uniquement » (aucun flux disponible).
