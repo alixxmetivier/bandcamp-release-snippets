@@ -46,5 +46,5 @@ L'app démarre même sans configuration : `POST /sessions` renverra simplement u
 3. **Mobile** — Tailscale sur le PC + le téléphone, puis accès `http://<machine>.<tailnet>.ts.net:8000`. Cf. spec §18.
 
 ## Prérequis
-- Python 3.10+
+- Python 3.9+
 - `ffmpeg` / `ffprobe` dans le PATH

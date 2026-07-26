@@ -1,4 +1,5 @@
 """Résolution page release + téléchargement + wishlist. Cf. spec §3.2/§14/§15."""
+from __future__ import annotations   # annotations lazy -> compatible Python 3.9
 import json
 import os
 from bs4 import BeautifulSoup
