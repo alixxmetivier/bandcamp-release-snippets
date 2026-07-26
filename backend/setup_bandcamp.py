@@ -1,6 +1,8 @@
 """Setup interactif de l'auth Bandcamp (login navigateur). Cf. spec §15.
 
-Usage (depuis backend/, avec un affichage graphique) :
+Usage (depuis le repo ou backend/, avec un affichage graphique) :
+    python backend/setup_bandcamp.py
+    # ou, depuis backend/
     python setup_bandcamp.py
 """
 from app.services.bandcamp_setup import capture_auth
