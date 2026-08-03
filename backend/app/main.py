@@ -106,27 +106,27 @@ def start_session(s: Session = Depends(get_session)):
         note = "credentials.json illisible — re-télécharge le client OAuth Desktop (fichier brut, non modifié)"
     elif not gmail_client.token_present():
         note = "Gmail pas encore connecté — lance `.\\setup_gmail.ps1` depuis backend/ pour autoriser l'accès"
-    else:
-        try:
-            svc = gmail_client.get_service()
-            ingest.ensure_ready_window(s, svc)
-        except Exception as e:                       # résilience : session partielle
-            note = f"ingestion interrompue: {e}"
 
-    if not run.current_release_id:                   # positionne le curseur
+    if not run.current_release_id:                   # curseur sur une release déjà prête
         nxt = _next_ready_release(s)
         run.current_release_id = nxt.id if nxt else None
         s.add(run); s.commit()
-    return {"session": run, "note": note}
+
+    ingest.trigger_ingest()                          # remplissage de la fenêtre en tâche de fond
+    return {"session": run, "note": note, "ingesting": ingest.ingest_running()}
 
 @app.get("/sessions/current")
 def current_session(s: Session = Depends(get_session)):
+    from .services import ingest
     run = s.exec(select(models.SessionRun)
                  .where(models.SessionRun.status == "running")).first()
     if not run:
-        return {"status": "idle"}
+        return {"status": "idle", "ingesting": ingest.ingest_running()}
     release = s.get(models.Release, run.current_release_id) if run.current_release_id else None
-    return {"session": run, "current_release": release}
+    loaded = len(s.exec(select(models.Release)
+                        .where(models.Release.state.in_(["queued", "ready"]))).all())
+    return {"session": run, "current_release": release,
+            "ingesting": ingest.ingest_running(), "loaded_count": loaded}
 
 @app.post("/sessions/current/next")
 def next_release(payload: Optional[dict] = None, s: Session = Depends(get_session)):
@@ -154,18 +154,15 @@ def next_release(payload: Optional[dict] = None, s: Session = Depends(get_sessio
                 except Exception:
                     pass                             # on n'échoue pas la navigation
             s.add(cur)
-    try:
-        from .services import ingest, gmail_client
-        if shutil.which("ffmpeg") and shutil.which("ffprobe") and os.path.exists(gmail_client.CREDENTIALS_PATH):
-            ingest.ensure_ready_window(s, gmail_client.get_service())
-    except Exception as e:
-        logger.warning("Window refresh after next failed: %s", e)
+    # Avance instantanément vers la prochaine release DÉJÀ prête (dans la fenêtre) ;
+    # le rechargement de la fenêtre se fait ensuite en tâche de fond (non bloquant).
     nxt = _next_ready_release(s, exclude_id=cur.id if run.current_release_id else None)
     run.current_release_id = nxt.id if nxt else None
-    if not nxt:
-        run.status = "done"
     s.add(run); s.commit()
-    return {"current_release": nxt, "processed": run.processed_count}
+    from .services import ingest
+    ingest.trigger_ingest()
+    return {"current_release": nxt, "processed": run.processed_count,
+            "ingesting": ingest.ingest_running()}
 
 @app.post("/sessions/current/prev")
 def prev_release(s: Session = Depends(get_session)):

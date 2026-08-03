@@ -164,11 +164,55 @@ function setNote(text = '', muted = true) {
   note.className = `note${muted ? ' muted' : ''}`;
 }
 
-// Indicateur « chargement des prochaines releases ». Compteur pour gérer les appels imbriqués.
-let loadingCount = 0;
-function setLoading(on) {
-  loadingCount = Math.max(0, loadingCount + (on ? 1 : -1));
-  loadingEl.classList.toggle('hidden', loadingCount === 0);
+// Indicateur « chargement des prochaines releases » : reflète l'ingestion serveur.
+function showLoadingPill(on) {
+  loadingEl.classList.toggle('hidden', !on);
+}
+
+// Sonde l'ingestion en tâche de fond : met à jour la pastille + le compteur « chargées »,
+// et affiche la release dès qu'une devient prête (si on en attendait une). Boucle unique
+// (garde `ingestPolling`) qui s'arrête quand le serveur n'ingère plus.
+let ingestPolling = false;
+async function pollIngestStatus() {
+  const sd = await api('/sessions/current').catch(() => null);
+  if (!sd) { setTimeout(pollIngestStatus, 1500); return; }
+  const ingesting = !!sd.ingesting;
+  showLoadingPill(ingesting);
+  if (typeof sd.loaded_count === 'number') {
+    progress.textContent = sd.session
+      ? `${sd.session.processed_count} écoutées · ${sd.loaded_count} chargées`
+      : `${sd.loaded_count} chargées`;
+  }
+  if (!currentReleaseId && sd.current_release) {          // on attendait -> afficher la release
+    await showReadyRelease(sd.current_release);
+  } else if (!ingesting && !currentReleaseId && !sd.current_release) {
+    setNote('Aucune release prête pour le moment.', true);
+  }
+  if (ingesting) {
+    setTimeout(pollIngestStatus, 1500);
+  } else {
+    ingestPolling = false;
+  }
+}
+function startIngestPolling() {
+  if (ingestPolling) return;
+  ingestPolling = true;
+  pollIngestStatus();
+}
+
+// Affiche une release fraîchement prête sans repasser par load() (évite la récursion polling).
+async function showReadyRelease(rel) {
+  currentReleaseId = rel.id;
+  setNote('');
+  const [tracks, prelikes] = await Promise.all([
+    api(`/releases/${rel.id}/tracks`).catch(() => []),
+    api('/prelikes').catch(() => []),
+  ]);
+  currentPrelikeIdByTrack = Object.fromEntries(prelikes.map(p => [p.track.id, p.id]));
+  renderRelease(rel, tracks, new Set(prelikes.map(p => p.track.id)));
+  const idx = Math.max(0, findPlayableTrackIndex(0, 1));
+  renderCurrentTrack(idx >= 0 ? idx : 0, { autoplaySnippets: true, stopAudio: false });
+  nextBtn.disabled = false;
 }
 
 function syncDeleteEmailToggle() {
@@ -429,12 +473,7 @@ async function refreshBandcampStatus() {
 async function ensureSessionStarted() {
   if (autoStartedSession) return null;
   autoStartedSession = true;
-  setLoading(true);
-  try {
-    return await api('/sessions', {method:'POST'});
-  } finally {
-    setLoading(false);
-  }
+  return api('/sessions', {method:'POST'});
 }
 
 function renderPrelikes(entries) {
@@ -484,17 +523,13 @@ function renderPrelikes(entries) {
 
 async function advanceToNextRelease({ autoplay = true } = {}) {
   clearAdvancePrompt();
-  setLoading(true);
-  try {
-    await api('/sessions/current/next', {
-      method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({delete_email: deleteEmailOnNext}),
-    });
-    await load({ autoplay, stopAudio: true });
-  } finally {
-    setLoading(false);
-  }
+  const res = await api('/sessions/current/next', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({delete_email: deleteEmailOnNext}),
+  }).catch(() => null);
+  if (res && res.ingesting) showLoadingPill(true);   // retour de fenêtre en tâche de fond
+  await load({ autoplay, stopAudio: true });
 }
 
 function showAdvancePrompt() {
@@ -619,10 +654,12 @@ async function load({ autoplay = true, stopAudio = true } = {}) {
   if (!sessionData.session || !sessionData.current_release) {
     const started = await ensureSessionStarted();
     if (started) {
-      sessionData = await api('/sessions/current');
+      if (started.ingesting) showLoadingPill(true);
       if (started.note) setNote(started.note, false);
+      sessionData = await api('/sessions/current');
     }
   }
+  showLoadingPill(!!sessionData.ingesting);
   const [profile, releases, prelikes] = await Promise.all([
     loadProfile(),
     api('/releases').catch(() => []),
@@ -644,14 +681,17 @@ async function load({ autoplay = true, stopAudio = true } = {}) {
   nextBtn.disabled = !sessionData.session;
 
   if (!rel) {
-    if (gmailConfigured === false) {
+    if (sessionData.ingesting) {
+      setNote('Préparation des releases… (chargement en cours)', true);
+    } else if (gmailConfigured === false) {
       setNote("Aucune release : connexion Gmail à finaliser (voir l'encart ci-dessus).", false);
     } else {
       setNote(sessionData.session
-        ? 'Session lancée, mais aucune release prête — aucun mail « New release from » récent, ou ingestion en cours.'
+        ? 'Session lancée, mais aucune release prête — aucun mail « New release from » récent.'
         : 'Aucune session active.');
     }
     renderRelease(null, [], prelikedTrackIds);
+    startIngestPolling();
     return profile;
   }
   setNote('');
@@ -659,6 +699,7 @@ async function load({ autoplay = true, stopAudio = true } = {}) {
   renderRelease(rel, tracks, prelikedTrackIds);
   const defaultIndex = autoplay ? Math.max(0, findPlayableTrackIndex(0, 1)) : 0;
   renderCurrentTrack(defaultIndex >= 0 ? defaultIndex : 0, { autoplaySnippets: autoplay, stopAudio: false });
+  startIngestPolling();
   return profile;
 }
 

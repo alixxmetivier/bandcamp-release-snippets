@@ -2,6 +2,8 @@
 Cf. spec §3.6 / §13 / §14. Idempotent et reprenable."""
 import os
 import shutil
+import logging
+import threading
 from datetime import datetime
 from typing import Optional, Set
 from sqlmodel import select
@@ -10,8 +12,82 @@ from .. import models
 from . import gmail_client, bandcamp, snippets
 from .http_util import with_retry
 
+logger = logging.getLogger(__name__)
+
 AUDIO_ROOT = "data/audio"
 WINDOW_SIZE = 4
+
+# --- Ingestion en tâche de fond (non bloquante pour l'UI) -------------------
+# Un seul run à la fois ; si un déclenchement arrive pendant qu'un run tourne,
+# on relance un cycle à la fin (single-flight + rerun) pour rattraper la fenêtre.
+_ingest_lock = threading.Lock()
+_ingest_running = False
+_ingest_rerun = False
+
+def ingest_running() -> bool:
+    return _ingest_running
+
+def trigger_ingest():
+    """Lance (ou re-planifie) un remplissage de la fenêtre en arrière-plan."""
+    global _ingest_running, _ingest_rerun
+    with _ingest_lock:
+        if _ingest_running:
+            _ingest_rerun = True
+            return
+        _ingest_running = True
+    threading.Thread(target=_ingest_loop, name="ingest", daemon=True).start()
+
+def _service_or_none():
+    """Service Gmail si tout est prêt (ffmpeg + credentials + token), sinon None."""
+    if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+        return None
+    st = gmail_client.credentials_state()
+    if not (st["present"] and st["valid"] and gmail_client.token_present()):
+        return None
+    try:
+        return gmail_client.get_service()
+    except Exception as e:
+        logger.warning("Gmail indisponible pour l'ingestion de fond: %s", e)
+        return None
+
+def _set_cursor_if_empty(session):
+    """Positionne le curseur de la session courante sur la 1re release prête si vide."""
+    run = session.exec(select(models.SessionRun)
+                       .where(models.SessionRun.status == "running")).first()
+    if run and not run.current_release_id:
+        nxt = _next_ready_ordered(session)
+        if nxt:
+            run.current_release_id = nxt.id
+            session.add(run); session.commit()
+
+def _next_ready_ordered(session):
+    return session.exec(select(models.Release)
+                        .where(models.Release.state == "ready")
+                        .order_by(models.Release.received_at)).first()
+
+def _ingest_loop():
+    global _ingest_running, _ingest_rerun
+    from ..db import engine
+    from sqlmodel import Session
+    try:
+        while True:
+            try:
+                svc = _service_or_none()
+                with Session(engine) as s:
+                    ensure_ready_window(s, svc)
+                    _set_cursor_if_empty(s)
+            except Exception as e:               # un cycle en échec ne tue pas le worker
+                logger.warning("ingestion en tâche de fond: %s", e)
+            with _ingest_lock:
+                if _ingest_rerun:
+                    _ingest_rerun = False
+                    continue
+                _ingest_running = False
+                return
+    finally:                                     # garde-fou : jamais bloqué sur "running"
+        with _ingest_lock:
+            _ingest_running = False
+            _ingest_rerun = False
 
 def _track_dir(release_id: int, track_id: int) -> str:
     return os.path.join(AUDIO_ROOT, str(release_id), str(track_id))
