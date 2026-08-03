@@ -14,7 +14,7 @@ All commands run from `backend/`.
 cd backend
 python3 -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 # UI: http://localhost:8000  (redirects to /app/)
 ```
 
@@ -27,10 +27,6 @@ python setup_bandcamp.py   # from backend/  (browser login -> encrypted cookies 
 
 There is **no test suite, linter, or build step** — the README's "testé" refers to manual validation, not automated tests.
 
-## Remote access
-
-Designed to run on the user's PC and be reached from their own devices over the internet via **Tailscale** (see README "Accès distant"). Serve with uvicorn bound to `127.0.0.1` (not `0.0.0.0` — the LAN must not reach it directly) and front it with `tailscale serve` for HTTPS on the private tailnet. Because the tailnet is private to the user's devices, the app deliberately has **no authentication** — do not add a public tunnel (`tailscale funnel`) or otherwise expose it publicly without adding a login first, since any caller can read Gmail and trash emails. HTTPS is also what makes the Screen Wake Lock in the frontend active. Gmail OAuth and the Bandcamp Playwright login both open a browser on the host, so they must be captured **once at the PC** before relying on remote access — afterwards `token.json` refresh and the httpx-based wishlist calls run headlessly.
-
 ## Prerequisites
 
 - Python 3.9+ (code deliberately targets 3.9: `from __future__ import annotations` is used so `X | None` type hints don't break at runtime — preserve this when editing).
@@ -38,7 +34,7 @@ Designed to run on the user's PC and be reached from their own devices over the 
 
 ## Architecture
 
-Single-user, **fully local** FastAPI app. Nothing leaves the machine; the phone reaches the same UI over the LAN (Tailscale). The pipeline is:
+Single-user, **fully local** FastAPI app, run and used on the PC (bound to `127.0.0.1`, no remote access). Nothing leaves the machine. The pipeline is:
 
 ```
 Gmail release emails -> parse HTML for release URL -> fetch Bandcamp page
