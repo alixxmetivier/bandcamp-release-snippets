@@ -144,6 +144,7 @@ let dismissedAdvanceReleaseId = null;
 let currentTracks = [];
 let currentTrackIndex = 0;
 let currentPrelikedTrackIds = new Set();
+let currentPrelikeIdByTrack = {};   // track_id -> prelike_id (pour retirer via le bouton)
 let snippetReplayNonce = 0;
 let sharedSnippetWrap = null;
 let sharedSnippetAudio = null;
@@ -492,6 +493,11 @@ function showAdvancePrompt() {
   }, 1000);
 }
 
+function setPrelikeButton(btn, on) {
+  btn.classList.toggle('on', on);
+  btn.textContent = on ? '✓ Préliké' : '＋ Prélike';
+}
+
 function renderCurrentTrack(index, { autoplaySnippets = false, stopAudio = true } = {}) {
   if (!currentTracks.length) return;
   clearAdvancePrompt();
@@ -510,7 +516,7 @@ function renderCurrentTrack(index, { autoplaySnippets = false, stopAudio = true 
   } else {
     el.innerHTML = `
       <h3>${track.title}</h3>
-      <p><button class="like ${currentPrelikedTrackIds.has(track.id) ? 'on' : ''}" data-track="${track.id}" title="Prélike (espace)" ${currentPrelikedTrackIds.has(track.id) ? 'disabled' : ''}>${currentPrelikedTrackIds.has(track.id) ? '✓ Préliké' : '＋ Prélike'}</button></p>
+      <p><button class="like ${currentPrelikedTrackIds.has(track.id) ? 'on' : ''}" data-track="${track.id}" title="Prélike / retirer (espace)">${currentPrelikedTrackIds.has(track.id) ? '✓ Préliké' : '＋ Prélike'}</button></p>
       <p><audio class="full-track" controls preload="none" src="/tracks/${track.id}/audio"></audio>
          <span class="muted">piste entière</span></p>
       `;
@@ -527,13 +533,22 @@ function renderCurrentTrack(index, { autoplaySnippets = false, stopAudio = true 
   }
   panel.querySelectorAll('audio.full-track').forEach(wireExclusiveFullTrack);
   panel.querySelectorAll('.like').forEach(btn => btn.onclick = async () => {
-    await api('/prelikes', {method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({track_id:+btn.dataset.track})});
-    btn.classList.add('on');
-    btn.disabled = true;
-    btn.textContent = '✓ Préliké';
-    currentPrelikedTrackIds.add(+btn.dataset.track);
-    setNote('Track ajoutée aux prélikes.', true);
+    const tid = +btn.dataset.track;
+    if (currentPrelikedTrackIds.has(tid)) {          // déjà préliké -> on retire
+      const pid = currentPrelikeIdByTrack[tid];
+      if (pid != null) await fetch(`/prelikes/${pid}`, {method:'DELETE'});
+      currentPrelikedTrackIds.delete(tid);
+      delete currentPrelikeIdByTrack[tid];
+      setPrelikeButton(btn, false);
+      setNote('Track retirée des prélikes.', true);
+    } else {                                          // pas encore -> on ajoute
+      const res = await api('/prelikes', {method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({track_id: tid})});
+      currentPrelikedTrackIds.add(tid);
+      if (res && res.prelike && res.prelike.id != null) currentPrelikeIdByTrack[tid] = res.prelike.id;
+      setPrelikeButton(btn, true);
+      setNote('Track ajoutée aux prélikes.', true);
+    }
     await refreshPrelikes();
   });
 
@@ -565,8 +580,8 @@ function renderRelease(rel, tracks, prelikedTrackIds) {
       </div>
     </div>
     <div id="track-panel"></div>`;
-  document.getElementById('prev-track').onclick = () => renderCurrentTrack(currentTrackIndex - 1, { autoplaySnippets: false, stopAudio: true });
-  document.getElementById('next-track').onclick = () => renderCurrentTrack(currentTrackIndex + 1, { autoplaySnippets: false, stopAudio: true });
+  document.getElementById('prev-track').onclick = () => renderCurrentTrack(currentTrackIndex - 1, { autoplaySnippets: true, stopAudio: true });
+  document.getElementById('next-track').onclick = () => renderCurrentTrack(currentTrackIndex + 1, { autoplaySnippets: true, stopAudio: true });
 }
 
 async function load({ autoplay = true, stopAudio = true } = {}) {
@@ -596,6 +611,7 @@ async function load({ autoplay = true, stopAudio = true } = {}) {
     dismissedAdvanceReleaseId = null;
   }
   const prelikedTrackIds = new Set(prelikes.map(p => p.track.id));
+  currentPrelikeIdByTrack = Object.fromEntries(prelikes.map(p => [p.track.id, p.id]));
   progress.textContent = sessionData.session
     ? `${sessionData.session.processed_count} écoutées · ${releases.length} chargées`
     : `${releases.length} chargées`;
@@ -658,6 +674,8 @@ deleteEmailToggle.onclick = () => {
 
 // Raccourcis clavier : ←/→ piste, ↑/↓ release, espace = prélike de la piste courante.
 // On délègue aux boutons existants (via .click()) pour respecter leur état `disabled`.
+// Phase de CAPTURE : on intercepte avant le lecteur audio focalisé, sinon les flèches
+// gauche/droite déclenchent le « seek » natif du lecteur au lieu de changer de piste.
 document.addEventListener('keydown', (e) => {
   if (currentView !== 'listen') return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -673,12 +691,13 @@ document.addEventListener('keydown', (e) => {
     case 'Spacebar':
       // Laisse l'espace piloter play/pause quand un lecteur audio a le focus.
       if (tag === 'audio' || tag === 'video') return;
-      document.querySelector('#track-panel .like:not([disabled])')?.click();
+      document.querySelector('#track-panel .like')?.click();
       break;
     default: return;
   }
   e.preventDefault();
-});
+  e.stopPropagation();   // empêche le lecteur audio focalisé de « seek » / changer le volume
+}, true);
 
 // Garde l'écran allumé pendant l'écoute (best-effort ; surtout utile sur mobile).
 // Le verrou est libéré par l'OS quand l'onglet passe en arrière-plan -> on le reprend
