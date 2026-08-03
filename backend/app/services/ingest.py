@@ -15,7 +15,9 @@ from .http_util import with_retry
 logger = logging.getLogger(__name__)
 
 AUDIO_ROOT = "data/audio"
-WINDOW_SIZE = 4
+READY_AHEAD = 3               # albums prêts à écouter APRÈS le courant
+WINDOW_SIZE = READY_AHEAD + 1 # cible de releases "ready" : le courant + READY_AHEAD
+HISTORY_SIZE = 10             # albums déjà écoutés gardés sur disque avant nettoyage
 
 # --- Ingestion en tâche de fond (non bloquante pour l'UI) -------------------
 # Un seul run à la fois ; si un déclenchement arrive pendant qu'un run tourne,
@@ -184,23 +186,22 @@ def latest_previous_release(session):
     return releases[0] if releases else None
 
 def prune_release_history(session):
-    prev = latest_previous_release(session)
-    keep_id = prev.id if prev else None
+    # Garde les HISTORY_SIZE albums écoutés les plus récents sur disque (retour arrière
+    # possible via « précédente »), et ne nettoie que les plus anciens.
     protected_track_ids = {
         row[0] for row in session.exec(select(models.Prelike.track_id)).all()
     }
-    old = session.exec(select(models.Release)
-                      .where(models.Release.state.in_(["listened", "deleted"]))
-                      .order_by(models.Release.received_at)).all()
-    for rel in old:
-        if keep_id and rel.id == keep_id:
-            continue
+    past = session.exec(select(models.Release)
+                        .where(models.Release.state.in_(["listened", "deleted"]))
+                        .order_by(models.Release.listened_at.desc(),
+                                  models.Release.email_deleted_at.desc(),
+                                  models.Release.received_at.desc())).all()
+    for rel in past[HISTORY_SIZE:]:
         cleanup_release_local_data(session, rel.id, protected_track_ids)
 
 def ensure_ready_window(session, service=None):
     prune_release_history(session)
-    prev = latest_previous_release(session)
-    desired_ready = WINDOW_SIZE - (1 if prev else 0)
+    desired_ready = WINDOW_SIZE                   # le courant (ready) + READY_AHEAD après
     ready_count = session.exec(select(models.Release)
                                .where(models.Release.state == "ready")).all()
     ready_count = len(ready_count)
