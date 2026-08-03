@@ -79,6 +79,7 @@
     <button id="save-profile">Appliquer</button>
   </div>
   <p class="muted" id="settings-help">Appliquer régénère les extraits des releases chargées, sans retélécharger les pistes déjà présentes.</p>
+  <p id="gmail-status" class="bc-status hidden"></p>
   <div id="release"><p class="muted">Chargement…</p></div>
   <div class="actions">
     <button id="prev" title="Release précédente (↑)"><kbd>↑</kbd> Release précédente</button>
@@ -120,6 +121,7 @@ const progress = document.getElementById('progress');
 const releaseBox = document.getElementById('release');
 const prelikesBox = document.getElementById('prelikes');
 const bandcampStatusEl = document.getElementById('bandcamp-status');
+const gmailStatusEl = document.getElementById('gmail-status');
 const listenView = document.getElementById('listen-view');
 const prelikesView = document.getElementById('prelikes-view');
 const prevBtn = document.getElementById('prev');
@@ -367,6 +369,29 @@ async function refreshPrelikes() {
   return entries;
 }
 
+// Indique dans l'UI l'état de la connexion Gmail (l'ingestion des releases en dépend).
+let gmailConfigured = null;
+async function refreshGmailStatus() {
+  const st = await api('/setup/gmail/status').catch(() => null);
+  gmailConfigured = st ? !!st.configured : null;
+  if (!gmailStatusEl) return gmailConfigured;
+  if (!st || gmailConfigured) {
+    gmailStatusEl.className = 'bc-status hidden';
+    return gmailConfigured;
+  }
+  let msg;
+  if (!st.credentials_present) {
+    msg = `⚠️ <strong>Gmail non configuré</strong> — dépose le client OAuth <em>Desktop</em> (Google Cloud) dans <code>backend/secrets/credentials.json</code>, puis lance <code>.\\setup_gmail.ps1</code>.`;
+  } else if (!st.credentials_valid) {
+    msg = `⚠️ <strong>credentials.json illisible</strong> — re-télécharge le client OAuth <em>Desktop</em> (fichier brut, non modifié) et remplace <code>backend/secrets/credentials.json</code>, puis lance <code>.\\setup_gmail.ps1</code>.`;
+  } else {
+    msg = `⚠️ <strong>Gmail pas encore connecté</strong> — aucune release ne peut être chargée. Depuis <code>backend/</code>, lance <code>.\\setup_gmail.ps1</code> (une fenêtre de consentement Google s'ouvre), puis recharge.`;
+  }
+  gmailStatusEl.className = 'bc-status warn';
+  gmailStatusEl.innerHTML = msg;
+  return gmailConfigured;
+}
+
 // Indique dans l'UI si la connexion Bandcamp est faite (les likes en dépendent).
 let bandcampConfigured = null;
 async function refreshBandcampStatus() {
@@ -549,16 +574,21 @@ async function load({ autoplay = true, stopAudio = true } = {}) {
   if (stopAudio) stopActiveSnippetSequence();
   if (stopAudio) stopActiveFullTrack();
   let sessionData = await api('/sessions/current');
-  if (!sessionData.session) {
+  // Démarre/reprend une session s'il n'y en a pas, OU si la session en cours est vide
+  // (aucune release chargée — ex. après correction des credentials) : re-déclenche l'ingestion.
+  if (!sessionData.session || !sessionData.current_release) {
     const started = await ensureSessionStarted();
-    sessionData = await api('/sessions/current');
-    if (started && started.note) setNote(started.note, false);
+    if (started) {
+      sessionData = await api('/sessions/current');
+      if (started.note) setNote(started.note, false);
+    }
   }
   const [profile, releases, prelikes] = await Promise.all([
     loadProfile(),
     api('/releases').catch(() => []),
     refreshPrelikes(),
     refreshBandcampStatus(),
+    refreshGmailStatus(),
   ]);
   const rel = sessionData.current_release;
   currentReleaseId = rel ? rel.id : null;
@@ -573,9 +603,13 @@ async function load({ autoplay = true, stopAudio = true } = {}) {
   nextBtn.disabled = !sessionData.session;
 
   if (!rel) {
-    setNote(sessionData.session
-      ? 'Session lancée, mais aucune release prête pour le moment.'
-      : 'Aucune session active.');
+    if (gmailConfigured === false) {
+      setNote("Aucune release : connexion Gmail à finaliser (voir l'encart ci-dessus).", false);
+    } else {
+      setNote(sessionData.session
+        ? 'Session lancée, mais aucune release prête — aucun mail « New release from » récent, ou ingestion en cours.'
+        : 'Aucune session active.');
+    }
     renderRelease(null, [], prelikedTrackIds);
     return profile;
   }

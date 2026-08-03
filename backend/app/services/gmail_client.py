@@ -10,6 +10,22 @@ CREDENTIALS_PATH = str(SECRETS_DIR / "credentials.json")
 TOKEN_PATH = str(SECRETS_DIR / "token.json")
 
 BASE_QUERY = 'from:noreply@bandcamp.com subject:"New release from"'
+
+def credentials_state():
+    """État de credentials.json : présent et parsable comme client OAuth ? (§13)."""
+    import json
+    if not os.path.exists(CREDENTIALS_PATH):
+        return {"present": False, "valid": False}
+    try:
+        with open(CREDENTIALS_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+        valid = isinstance(data, dict) and bool(data.get("installed") or data.get("web"))
+        return {"present": True, "valid": valid}
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError):
+        return {"present": True, "valid": False}
+
+def token_present() -> bool:
+    return os.path.exists(TOKEN_PATH)
 _ALBUM_RE = re.compile(r'https?://[^"\'\s<>]+bandcamp\.com/(?:album|track)/[^"\'\s<>]+')
 _IMG_RE = re.compile(r'<img[^>]+src="([^"]+bcbits\.com[^"]+)"')
 

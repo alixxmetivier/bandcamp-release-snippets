@@ -97,16 +97,21 @@ def start_session(s: Session = Depends(get_session)):
 
     note = None
     ffmpeg_ok = shutil.which("ffmpeg") and shutil.which("ffprobe")
+    creds = gmail_client.credentials_state()
     if not ffmpeg_ok:
         note = "ffmpeg/ffprobe manquants — installe-les pour générer les snippets et préparer les releases"
-    elif os.path.exists(gmail_client.CREDENTIALS_PATH):
+    elif not creds["present"]:
+        note = "Gmail non configuré (secrets/credentials.json manquant) — cf. spec §13"
+    elif not creds["valid"]:
+        note = "credentials.json illisible — re-télécharge le client OAuth Desktop (fichier brut, non modifié)"
+    elif not gmail_client.token_present():
+        note = "Gmail pas encore connecté — lance `.\\setup_gmail.ps1` depuis backend/ pour autoriser l'accès"
+    else:
         try:
             svc = gmail_client.get_service()
             ingest.ensure_ready_window(s, svc)
         except Exception as e:                       # résilience : session partielle
             note = f"ingestion interrompue: {e}"
-    else:
-        note = "Gmail non configuré (secrets/credentials.json manquant) — cf. spec §13"
 
     if not run.current_release_id:                   # positionne le curseur
         nxt = _next_ready_release(s)
@@ -320,6 +325,17 @@ def like_prelike(prelike_id: int, s: Session = Depends(get_session)):
         s.add(act); s.commit()
         return {"status": "pending", "action_id": act.id,
                 "note": "auth/endpoint wishlist à finaliser (spec §15)", "detail": str(e)}
+
+# ---- Setup auth Gmail (§13) ------------------------------------------------
+@app.get("/setup/gmail/status")
+def gmail_status():
+    from .services import gmail_client
+    creds = gmail_client.credentials_state()
+    token = gmail_client.token_present()
+    return {"credentials_present": creds["present"],
+            "credentials_valid": creds["valid"],
+            "token_present": token,
+            "configured": creds["present"] and creds["valid"] and token}
 
 # ---- Setup auth Bandcamp (§15) ---------------------------------------------
 @app.get("/setup/bandcamp/status")

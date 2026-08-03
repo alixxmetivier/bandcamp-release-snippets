@@ -36,8 +36,15 @@ L'app démarre même sans configuration : `POST /sessions` renverra simplement u
 
 ## Configuration
 1. **Gmail** — Google Cloud : activer l'API Gmail, créer un OAuth client *Desktop*,
-   déposer `credentials.json` dans `backend/secrets/`. Au premier `POST /sessions`,
-   le consentement s'ouvre et `token.json` est créé (scope `gmail.modify`). Cf. spec §13.
+   déposer le fichier téléchargé tel quel sous `backend/secrets/credentials.json`.
+   Puis, depuis `backend/` (venv déjà créé, cf. Démarrage) :
+   ```powershell
+   .\setup_gmail.ps1
+   ```
+   Une fenêtre de consentement Google s'ouvre ; `token.json` est créé (scope `gmail.modify`). Cf. spec §13.
+   > ⚠️ Dépose `credentials.json` **brut** (ne l'ouvre/édite pas — un caractère parasite
+   > le rend illisible et le consentement échoue sans message clair). L'app le signale
+   > désormais dans l'UI (encart Gmail).
 2. **Wishlist / auth Bandcamp** — login navigateur (Playwright). Depuis `backend/`, venv déjà créé (cf. Démarrage) :
    ```powershell
    .\setup_bandcamp.ps1
