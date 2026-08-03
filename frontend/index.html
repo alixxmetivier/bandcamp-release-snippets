@@ -49,6 +49,10 @@
   button kbd { margin:0 2px; }
   .shortcuts-hint { margin:8px 0 0; font-size:.82rem; opacity:.6; display:flex; gap:14px; flex-wrap:wrap; }
   .shortcuts-hint span { display:inline-flex; align-items:center; gap:5px; }
+  .bc-status { margin:0 0 14px; padding:10px 12px; border-radius:10px; font-size:.9rem; line-height:1.4; border:1px solid #8886; }
+  .bc-status.warn { border-color:#e0a021; background:#e0a02118; }
+  .bc-status.ok { border-color:#39a06a; background:#39a06a18; }
+  .bc-status code { padding:1px 5px; border-radius:5px; background:#8883; font-size:.9em; }
 </style>
 </head>
 <body>
@@ -93,6 +97,7 @@
 
 <section id="prelikes-view" class="hidden">
   <h2>Prélikes</h2>
+  <p id="bandcamp-status" class="bc-status hidden"></p>
   <div id="prelikes" class="prelikes"><p class="muted">Chargement…</p></div>
 </section>
 
@@ -114,6 +119,7 @@ const note = document.getElementById('note');
 const progress = document.getElementById('progress');
 const releaseBox = document.getElementById('release');
 const prelikesBox = document.getElementById('prelikes');
+const bandcampStatusEl = document.getElementById('bandcamp-status');
 const listenView = document.getElementById('listen-view');
 const prelikesView = document.getElementById('prelikes-view');
 const prevBtn = document.getElementById('prev');
@@ -361,6 +367,24 @@ async function refreshPrelikes() {
   return entries;
 }
 
+// Indique dans l'UI si la connexion Bandcamp est faite (les likes en dépendent).
+let bandcampConfigured = null;
+async function refreshBandcampStatus() {
+  const st = await api('/setup/bandcamp/status').catch(() => null);
+  bandcampConfigured = st ? !!st.configured : null;
+  if (!bandcampStatusEl) return bandcampConfigured;
+  if (bandcampConfigured) {
+    bandcampStatusEl.className = 'bc-status ok';
+    bandcampStatusEl.innerHTML = `✅ Bandcamp connecté${st.fan_id ? ` (fan_id ${st.fan_id})` : ''} — les likes partent vers ta wishlist.`;
+  } else {
+    bandcampStatusEl.className = 'bc-status warn';
+    bandcampStatusEl.innerHTML = `⚠️ <strong>Bandcamp non connecté</strong> — tu peux prélike ici, mais rien n'est envoyé à ta wishlist tant que la connexion n'est pas faite.<br>`
+      + `Pour connecter : depuis <code>backend/</code>, lance <code>python setup_bandcamp.py</code> (une fenêtre de connexion Bandcamp s'ouvre), puis reviens ici.`;
+  }
+  bandcampStatusEl.classList.remove('hidden');
+  return bandcampConfigured;
+}
+
 async function ensureSessionStarted() {
   if (autoStartedSession) return null;
   autoStartedSession = true;
@@ -395,8 +419,13 @@ function renderPrelikes(entries) {
     const card = btn.closest('.prelike-card');
     const res = await api(`/prelikes/${card.dataset.prelike}/like`, {method:'POST'});
     await refreshPrelikes();
-    if (res.status === 'done') setNote('Track likée sur Bandcamp.', true);
-    else setNote([res.note, res.detail].filter(Boolean).join(' — '), false);
+    if (res.status === 'done') { setNote('Track likée sur Bandcamp.', true); return; }
+    await refreshBandcampStatus();
+    if (bandcampConfigured === false) {
+      setNote("Like non envoyé : Bandcamp n'est pas connecté (voir l'encart en haut des Prélikes).", false);
+    } else {
+      setNote(`Like non envoyé : ${res.detail || res.note || 'erreur inconnue'}`, false);
+    }
   });
 
   prelikesBox.querySelectorAll('.drop-prelike').forEach(btn => btn.onclick = async () => {
@@ -529,6 +558,7 @@ async function load({ autoplay = true, stopAudio = true } = {}) {
     loadProfile(),
     api('/releases').catch(() => []),
     refreshPrelikes(),
+    refreshBandcampStatus(),
   ]);
   const rel = sessionData.current_release;
   currentReleaseId = rel ? rel.id : null;
@@ -560,7 +590,7 @@ async function load({ autoplay = true, stopAudio = true } = {}) {
 tabListen.onclick = () => showView('listen');
 tabPrelikes.onclick = async () => {
   showView('prelikes');
-  await refreshPrelikes();
+  await Promise.all([refreshPrelikes(), refreshBandcampStatus()]);
 };
 
 document.getElementById('save-profile').onclick = async () => {
