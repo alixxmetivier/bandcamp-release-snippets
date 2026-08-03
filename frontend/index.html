@@ -53,12 +53,19 @@
   .bc-status.warn { border-color:#e0a021; background:#e0a02118; }
   .bc-status.ok { border-color:#39a06a; background:#39a06a18; }
   .bc-status code { padding:1px 5px; border-radius:5px; background:#8883; font-size:.9em; }
+  .header-right { display:flex; align-items:center; gap:10px; }
+  .loading-pill { font-size:.76rem; padding:3px 10px; border-radius:999px; white-space:nowrap;
+    border:1px solid #5b8cff55; background:#5b8cff1a; color:#5b8cff; animation:loadingpulse 1.2s ease-in-out infinite; }
+  @keyframes loadingpulse { 0%,100%{opacity:.55;} 50%{opacity:1;} }
 </style>
 </head>
 <body>
 <header>
   <strong>🎧 Release Snippets</strong>
-  <span class="progress" id="progress">—</span>
+  <span class="header-right">
+    <span class="loading-pill hidden" id="loading">⏳ chargement des prochaines releases…</span>
+    <span class="progress" id="progress">—</span>
+  </span>
 </header>
 
 <div class="tabs">
@@ -118,6 +125,7 @@
 const api = (p, o) => fetch(p, o).then(r => r.json());
 const note = document.getElementById('note');
 const progress = document.getElementById('progress');
+const loadingEl = document.getElementById('loading');
 const releaseBox = document.getElementById('release');
 const prelikesBox = document.getElementById('prelikes');
 const bandcampStatusEl = document.getElementById('bandcamp-status');
@@ -154,6 +162,13 @@ let autoStartedSession = false;
 function setNote(text = '', muted = true) {
   note.textContent = text;
   note.className = `note${muted ? ' muted' : ''}`;
+}
+
+// Indicateur « chargement des prochaines releases ». Compteur pour gérer les appels imbriqués.
+let loadingCount = 0;
+function setLoading(on) {
+  loadingCount = Math.max(0, loadingCount + (on ? 1 : -1));
+  loadingEl.classList.toggle('hidden', loadingCount === 0);
 }
 
 function syncDeleteEmailToggle() {
@@ -414,7 +429,12 @@ async function refreshBandcampStatus() {
 async function ensureSessionStarted() {
   if (autoStartedSession) return null;
   autoStartedSession = true;
-  return api('/sessions', {method:'POST'});
+  setLoading(true);
+  try {
+    return await api('/sessions', {method:'POST'});
+  } finally {
+    setLoading(false);
+  }
 }
 
 function renderPrelikes(entries) {
@@ -464,12 +484,17 @@ function renderPrelikes(entries) {
 
 async function advanceToNextRelease({ autoplay = true } = {}) {
   clearAdvancePrompt();
-  await api('/sessions/current/next', {
-    method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({delete_email: deleteEmailOnNext}),
-  });
-  await load({ autoplay, stopAudio: true });
+  setLoading(true);
+  try {
+    await api('/sessions/current/next', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({delete_email: deleteEmailOnNext}),
+    });
+    await load({ autoplay, stopAudio: true });
+  } finally {
+    setLoading(false);
+  }
 }
 
 function showAdvancePrompt() {
