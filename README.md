@@ -38,14 +38,17 @@ L'app démarre même sans configuration : `POST /sessions` renverra simplement u
 1. **Gmail** — Google Cloud : activer l'API Gmail, créer un OAuth client *Desktop*,
    déposer `credentials.json` dans `backend/secrets/`. Au premier `POST /sessions`,
    le consentement s'ouvre et `token.json` est créé (scope `gmail.modify`). Cf. spec §13.
-2. **Wishlist / auth Bandcamp** — outil de login navigateur (Playwright) :
-   ```bash
-   pip install playwright && python -m playwright install chromium
-   python backend/setup_bandcamp.py  # ou, depuis backend/ : python setup_bandcamp.py
+2. **Wishlist / auth Bandcamp** — login navigateur (Playwright). Depuis `backend/`, venv déjà créé (cf. Démarrage) :
+   ```powershell
+   .\setup_bandcamp.ps1
    ```
-   Connecte-toi dans la fenêtre : cookies + fan_id sont chiffrés dans `backend/secrets/`,
-   quel que soit le dossier courant.
-   Reste à confirmer une fois l'URL/payload exacts du cœur (DevTools) dans `app/services/bandcamp.py`. Cf. spec §15.
+   Le script télécharge Chromium au besoin, puis ouvre une fenêtre : connecte-toi à
+   Bandcamp (2FA/captcha inclus). Cookies + fan_id sont ensuite chiffrés dans `backend/secrets/`.
+   > ⚠️ Lance-le via ce script (ou `.\.venv\Scripts\python.exe setup_bandcamp.py`), **pas**
+   > `python setup_bandcamp.py` : le `python` global peut être une pré-version (ex. 3.13 alpha)
+   > qui fait planter Chromium **sans message** — la fenêtre ne s'ouvre jamais.
+   >
+   > Reste à confirmer une fois l'URL/payload exacts du cœur (DevTools) dans `app/services/bandcamp.py`. Cf. spec §15.
 
 ## Prérequis
 - Python 3.9+
