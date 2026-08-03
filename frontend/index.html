@@ -45,6 +45,10 @@
   .modal-backdrop { position:fixed; inset:0; background:#0008; display:flex; align-items:center; justify-content:center; padding:16px; }
   .modal { max-width:420px; width:100%; background:Canvas; color:CanvasText; border:1px solid #8886; border-radius:14px; padding:16px; box-shadow:0 16px 48px #0004; }
   .modal-actions { display:flex; gap:8px; margin-top:12px; }
+  kbd { font:inherit; font-size:.78em; line-height:1; padding:2px 6px; border:1px solid #8886; border-bottom-width:2px; border-radius:6px; background:#8881; }
+  button kbd { margin:0 2px; }
+  .shortcuts-hint { margin:8px 0 0; font-size:.82rem; opacity:.6; display:flex; gap:14px; flex-wrap:wrap; }
+  .shortcuts-hint span { display:inline-flex; align-items:center; gap:5px; }
 </style>
 </head>
 <body>
@@ -73,13 +77,18 @@
   <p class="muted" id="settings-help">Appliquer régénère les extraits des releases chargées, sans retélécharger les pistes déjà présentes.</p>
   <div id="release"><p class="muted">Chargement…</p></div>
   <div class="actions">
-    <button id="prev">← Release précédente</button>
-    <button class="primary" id="next">Release suivante →</button>
+    <button id="prev" title="Release précédente (↑)"><kbd>↑</kbd> Release précédente</button>
+    <button class="primary" id="next" title="Release suivante (↓)">Release suivante <kbd>↓</kbd></button>
     <button id="delete-email-toggle" class="toggle on" type="button" aria-pressed="true">
       <span class="toggle-dot" aria-hidden="true"></span>
       <span id="delete-email-label">Supprimer le mail en passant à la suivante</span>
     </button>
   </div>
+  <p class="shortcuts-hint">
+    <span><kbd>←</kbd><kbd>→</kbd> piste préc./suiv.</span>
+    <span><kbd>↑</kbd><kbd>↓</kbd> release préc./suiv.</span>
+    <span><kbd>espace</kbd> prélike</span>
+  </p>
 </section>
 
 <section id="prelikes-view" class="hidden">
@@ -447,7 +456,7 @@ function renderCurrentTrack(index, { autoplaySnippets = false, stopAudio = true 
   } else {
     el.innerHTML = `
       <h3>${track.title}</h3>
-      <p><button class="like ${currentPrelikedTrackIds.has(track.id) ? 'on' : ''}" data-track="${track.id}" ${currentPrelikedTrackIds.has(track.id) ? 'disabled' : ''}>${currentPrelikedTrackIds.has(track.id) ? '✓ Préliké' : '＋ Prélike'}</button></p>
+      <p><button class="like ${currentPrelikedTrackIds.has(track.id) ? 'on' : ''}" data-track="${track.id}" title="Prélike (espace)" ${currentPrelikedTrackIds.has(track.id) ? 'disabled' : ''}>${currentPrelikedTrackIds.has(track.id) ? '✓ Préliké' : '＋ Prélike'}</button></p>
       <p><audio class="full-track" controls preload="none" src="/tracks/${track.id}/audio"></audio>
          <span class="muted">piste entière</span></p>
       `;
@@ -496,9 +505,9 @@ function renderRelease(rel, tracks, prelikedTrackIds) {
         <p class="artist">${rel.artist ?? ''}</p>
       </div>
       <div class="track-nav">
-        <button id="prev-track">←</button>
+        <button id="prev-track" title="Piste précédente (←)"><kbd>←</kbd></button>
         <strong id="track-counter">0/0</strong>
-        <button id="next-track">→</button>
+        <button id="next-track" title="Piste suivante (→)"><kbd>→</kbd></button>
       </div>
     </div>
     <div id="track-panel"></div>`;
@@ -582,6 +591,46 @@ deleteEmailToggle.onclick = () => {
   deleteEmailOnNext = !deleteEmailOnNext;
   syncDeleteEmailToggle();
 };
+
+// Raccourcis clavier : ←/→ piste, ↑/↓ release, espace = prélike de la piste courante.
+// On délègue aux boutons existants (via .click()) pour respecter leur état `disabled`.
+document.addEventListener('keydown', (e) => {
+  if (currentView !== 'listen') return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const el = e.target;
+  const tag = (el.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || el.isContentEditable) return;
+  switch (e.key) {
+    case 'ArrowLeft':  document.getElementById('prev-track')?.click(); break;
+    case 'ArrowRight': document.getElementById('next-track')?.click(); break;
+    case 'ArrowUp':    prevBtn.click(); break;
+    case 'ArrowDown':  nextBtn.click(); break;
+    case ' ':
+    case 'Spacebar':
+      // Laisse l'espace piloter play/pause quand un lecteur audio a le focus.
+      if (tag === 'audio' || tag === 'video') return;
+      document.querySelector('#track-panel .like:not([disabled])')?.click();
+      break;
+    default: return;
+  }
+  e.preventDefault();
+});
+
+// Garde l'écran allumé pendant l'écoute (best-effort ; surtout utile sur mobile).
+// Le verrou est libéré par l'OS quand l'onglet passe en arrière-plan -> on le reprend
+// au retour. Nécessite un contexte sécurisé (https ou localhost) ; sinon on ignore.
+let wakeLock = null;
+async function requestWakeLock() {
+  if (!('wakeLock' in navigator)) return;
+  try {
+    wakeLock = await navigator.wakeLock.request('screen');
+    wakeLock.addEventListener('release', () => { wakeLock = null; });
+  } catch (_) { /* refus du navigateur (batterie faible, etc.) : on ignore */ }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && !wakeLock) requestWakeLock();
+});
+requestWakeLock();
 
 syncDeleteEmailToggle();
 load({ autoplay: false, stopAudio: true });
