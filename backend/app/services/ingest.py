@@ -232,9 +232,7 @@ def latest_previous_release(session):
 def prune_release_history(session):
     # Garde les HISTORY_SIZE albums écoutés les plus récents sur disque (retour arrière
     # possible via « précédente »), et ne nettoie que les plus anciens.
-    protected_track_ids = {
-        row[0] for row in session.exec(select(models.Prelike.track_id)).all()
-    }
+    protected_track_ids = set(session.exec(select(models.Prelike.track_id)).all())
     past = session.exec(select(models.Release)
                         .where(models.Release.state.in_(["listened", "deleted"]))
                         .order_by(models.Release.listened_at.desc(),
