@@ -26,6 +26,24 @@ def credentials_state():
 
 def token_present() -> bool:
     return os.path.exists(TOKEN_PATH)
+
+class GmailAuthError(RuntimeError):
+    """Jeton absent, expiré ou révoqué : il faut refaire le consentement."""
+
+# mtime du token.json refusé par Google. Dès que setup_gmail réécrit le fichier, le
+# mtime change et le jeton est de nouveau considéré comme utilisable, sans redémarrage.
+_rejected_token_mtime = None
+
+def _token_mtime():
+    try:
+        return os.stat(TOKEN_PATH).st_mtime_ns
+    except OSError:
+        return None
+
+def token_rejected() -> bool:
+    """Vrai si Google a refusé le token.json actuel (constaté au dernier usage)."""
+    return _rejected_token_mtime is not None and _rejected_token_mtime == _token_mtime()
+
 _ALBUM_RE = re.compile(r'https?://[^"\'\s<>]+bandcamp\.com/(?:album|track)/[^"\'\s<>]+')
 _IMG_RE = re.compile(r'<img[^>]+src="([^"]+bcbits\.com[^"]+)"')
 
@@ -45,7 +63,11 @@ def extract_cover_url(html: str):
     return m.group(1) if m else None
 
 # --- OAuth desktop (§13) ----------------------------------------------------
-def get_service():
+def get_service(interactive: bool = False):
+    """Service Gmail authentifié. Le consentement navigateur n'est ouvert que si
+    `interactive` (setup_gmail) : le serveur, lui, lève GmailAuthError."""
+    global _rejected_token_mtime
+    from google.auth.exceptions import RefreshError
     from google.oauth2.credentials import Credentials
     from google_auth_oauthlib.flow import InstalledAppFlow
     from google.auth.transport.requests import Request
@@ -54,9 +76,19 @@ def get_service():
     if os.path.exists(TOKEN_PATH):
         creds = Credentials.from_authorized_user_file(TOKEN_PATH, SCOPES)
     if not creds or not creds.valid:
-        if creds and creds.expired and creds.refresh_token:
-            creds.refresh(Request())
-        else:
+        refreshed = False
+        if creds and creds.refresh_token:
+            try:
+                creds.refresh(Request())
+                refreshed = True
+            except RefreshError as e:            # jeton expiré/révoqué (invalid_grant)
+                if not interactive:
+                    if not e.retryable:
+                        _rejected_token_mtime = _token_mtime()
+                    raise GmailAuthError("Connexion Gmail expirée ou révoquée") from e
+        if not refreshed:
+            if not interactive:
+                raise GmailAuthError("Gmail non connecté")
             flow = InstalledAppFlow.from_client_secrets_file(CREDENTIALS_PATH, SCOPES)
             creds = flow.run_local_server(port=0)
         with open(TOKEN_PATH, "w") as f:

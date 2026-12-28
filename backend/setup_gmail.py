@@ -24,7 +24,7 @@ def main():
             "Re-télécharge le client OAuth *Desktop* (fichier brut, non modifié) et remplace-le, puis relance."
         )
     print("Ouverture du consentement Google — autorise l'accès Gmail dans le navigateur…")
-    gmail_client.get_service()  # exécute le flow local et écrit token.json
+    gmail_client.get_service(interactive=True)  # exécute le flow local et écrit token.json
     print(f"OK — Gmail connecté. token.json créé dans {gmail_client.TOKEN_PATH}")
 
 

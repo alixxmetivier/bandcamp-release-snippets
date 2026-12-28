@@ -444,6 +444,8 @@ async function refreshGmailStatus() {
     msg = `⚠️ <strong>Gmail non configuré</strong> — dépose le client OAuth <em>Desktop</em> (Google Cloud) dans <code>backend/secrets/credentials.json</code>, puis lance <code>.\\setup_gmail.ps1</code>.`;
   } else if (!st.credentials_valid) {
     msg = `⚠️ <strong>credentials.json illisible</strong> — re-télécharge le client OAuth <em>Desktop</em> (fichier brut, non modifié) et remplace <code>backend/secrets/credentials.json</code>, puis lance <code>.\\setup_gmail.ps1</code>.`;
+  } else if (st.token_rejected) {
+    msg = `⚠️ <strong>Connexion Gmail expirée</strong> — depuis <code>backend/</code>, relance <code>.\\setup_gmail.ps1</code>, puis recharge.`;
   } else {
     msg = `⚠️ <strong>Gmail pas encore connecté</strong> — aucune release ne peut être chargée. Depuis <code>backend/</code>, lance <code>.\\setup_gmail.ps1</code> (une fenêtre de consentement Google s'ouvre), puis recharge.`;
   }

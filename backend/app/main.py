@@ -56,6 +56,8 @@ def _startup():
                 ("snippet_count","snippet_length_sec","emails_per_session",
                  "gmail_lookback_days","keep_full_track")}))
             s.commit()
+        from .services import ingest             # répare les `ready` sans audio
+        ingest.requeue_silent_releases(s)
 
 # ---- Profil ----------------------------------------------------------------
 @app.get("/profile")
@@ -106,6 +108,8 @@ def start_session(s: Session = Depends(get_session)):
         note = "credentials.json illisible — re-télécharge le client OAuth Desktop (fichier brut, non modifié)"
     elif not gmail_client.token_present():
         note = "Gmail pas encore connecté — lance `.\\setup_gmail.ps1` depuis backend/ pour autoriser l'accès"
+    elif gmail_client.token_rejected():
+        note = "Connexion Gmail expirée — relance `.\\setup_gmail.ps1` depuis backend/"
 
     if not run.current_release_id:                   # curseur sur une release déjà prête
         nxt = _next_ready_release(s)
@@ -329,10 +333,12 @@ def gmail_status():
     from .services import gmail_client
     creds = gmail_client.credentials_state()
     token = gmail_client.token_present()
+    rejected = gmail_client.token_rejected()
     return {"credentials_present": creds["present"],
             "credentials_valid": creds["valid"],
             "token_present": token,
-            "configured": creds["present"] and creds["valid"] and token}
+            "token_rejected": rejected,
+            "configured": creds["present"] and creds["valid"] and token and not rejected}
 
 # ---- Setup auth Bandcamp (§15) ---------------------------------------------
 @app.get("/setup/bandcamp/status")

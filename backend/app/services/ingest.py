@@ -177,13 +177,57 @@ def cleanup_release_local_data(session, release_id: int, protected_track_ids: Op
         shutil.rmtree(release_dir, ignore_errors=True)
     session.commit()
 
+def release_has_audio(session, release_id: int) -> bool:
+    """Vrai si la release a de quoi être écoutée sur disque (ou n'a que des pistes
+    « achat uniquement », donc rien à télécharger)."""
+    tracks = session.exec(select(models.Track)
+                          .where(models.Track.release_id == release_id)).all()
+    streamable = [t for t in tracks if not t.purchase_only]
+    if not streamable:
+        return bool(tracks)
+    for t in streamable:
+        if t.full_file_path and os.path.exists(t.full_file_path):
+            return True
+        paths = session.exec(select(models.Snippet.file_path)
+                             .where(models.Snippet.track_id == t.id)).all()
+        if any(os.path.exists(p) for p in paths):
+            return True
+    return False
+
+def requeue_silent_releases(session) -> int:
+    """Remet en file les releases `ready` dont l'audio a disparu du disque : sinon elles
+    occupent la fenêtre sans être écoutables et bloquent le chargement des suivantes."""
+    silent = [r for r in session.exec(select(models.Release)
+                                      .where(models.Release.state == "ready")).all()
+              if not release_has_audio(session, r.id)]
+    if not silent:
+        return 0
+    ids = {r.id for r in silent}
+    for rel in silent:
+        for t in session.exec(select(models.Track)
+                              .where(models.Track.release_id == rel.id)).all():
+            _clear_track_snippets(session, t.id)   # sinon la découpe serait sautée
+        rel.state = "queued"
+        session.add(rel)
+    session.flush()
+    for run in session.exec(select(models.SessionRun)
+                            .where(models.SessionRun.status == "running")).all():
+        if run.current_release_id in ids:
+            nxt = _next_ready_ordered(session)
+            run.current_release_id = nxt.id if nxt else None
+            session.add(run)
+    session.commit()
+    logger.info("%d release(s) sans audio remise(s) en file", len(ids))
+    return len(ids)
+
 def latest_previous_release(session):
+    """Dernière release écoutée encore écoutable (celles nettoyées du disque sont ignorées)."""
     releases = session.exec(select(models.Release)
                            .where(models.Release.state.in_(["listened", "deleted"]))
                            .order_by(models.Release.listened_at.desc(),
                                      models.Release.email_deleted_at.desc(),
                                      models.Release.received_at.desc())).all()
-    return releases[0] if releases else None
+    return next((r for r in releases if release_has_audio(session, r.id)), None)
 
 def prune_release_history(session):
     # Garde les HISTORY_SIZE albums écoutés les plus récents sur disque (retour arrière
@@ -201,6 +245,7 @@ def prune_release_history(session):
 
 def ensure_ready_window(session, service=None):
     prune_release_history(session)
+    requeue_silent_releases(session)
     desired_ready = WINDOW_SIZE                   # le courant (ready) + READY_AHEAD après
     ready_count = session.exec(select(models.Release)
                                .where(models.Release.state == "ready")).all()
