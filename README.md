@@ -27,7 +27,9 @@ cd backend
 - `←` `→` release (aperçus de chaque côté), `↑` `↓` morceau, `espace` liker le morceau, `A` liker tout l'album.
 - « Suivante » met le mail à la corbeille (décochable) ; « Annuler » ou « Précédente » l'en ressort.
 - « Garder pour plus tard » renvoie la release en fin de file sans toucher au mail.
-- Onglet **Prélikes** : ouvrir chaque lien sur Bandcamp pour l'ajouter à la wishlist, puis « C'est fait ».
+- Onglet **Prélikes** : « Liker » ouvre la page dans un onglet et clique sur le bouton wishlist, avec ta
+  session Bandcamp de ce navigateur (il faut y être connecté). Pour les labels qui ont leur propre site,
+  ou sans l'extension : « Ouvrir » la page, l'ajouter à la main, puis « C'est fait ».
   Si tous les morceaux d'une release sont likés, c'est l'album qui est proposé, pas chaque morceau.
 
 ## Prérequis

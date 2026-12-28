@@ -132,7 +132,8 @@
 </section>
 
 <section id="likes" role="tabpanel" aria-labelledby="tab-likes" hidden>
-  <p class="muted">Ouvre chaque lien et ajoute-le à ta wishlist sur Bandcamp, puis coche « C'est fait ». Un album dont tous les morceaux sont likés est regroupé en un seul like.</p>
+  <p class="muted">« Liker » ajoute à ta wishlist, avec le compte Bandcamp connecté dans ce navigateur. Un album dont tous les morceaux sont likés est regroupé en un seul like.</p>
+  <div class="row"><button id="send-all" class="primary" hidden></button><span id="send-status" role="status"></span></div>
   <div id="groups"></div>
 </section>
 </main>
@@ -238,8 +239,8 @@ function showRelease(rel) {
   if (!rel) return;
   renderHead(); renderTracks(); status('Chargement du lecteur…');
   frame = el('iframe', { title: 'Lecteur Bandcamp', allow: 'autoplay' });
-  // Grand lecteur avec sa liste (en partie masquée) : l'extension clique dans cette liste.
-  frame.src = `${BC}/EmbeddedPlayer/size=large/artwork=small/tracklist=true/url=${encodeURIComponent(rel.url)}/`;
+  attempt = null; fallbacks = playerFallbacks(rel);
+  loadPlayer(rel.album_id && !rel.url.includes('/track/') ? `album=${rel.album_id}` : urlParam(rel.url));
   $('frame-slot').replaceChildren(frame);
   begun = begun || !!navigator.userActivation?.hasBeenActive;   // son auto permis après un geste
   $('begin').hidden = begun;
@@ -247,6 +248,42 @@ function showRelease(rel) {
     $('ext').hidden = false; $('begin').hidden = true; $('player').classList.add('tall');
     status('Écoute manuelle : utilise le bouton lecture du lecteur.');
   }, 8000);
+}
+const urlParam = (u) => `url=${encodeURIComponent(u)}`;
+let fallbacks = [];
+function loadPlayer(what) {
+  // Grand lecteur avec sa liste (en partie masquée) : l'extension clique dans cette liste.
+  frame.src = `${BC}/EmbeddedPlayer/size=large/artwork=small/tracklist=true/${what}/`;
+}
+// Un label peut renommer une release après l'envoi du mail (« glow-1 » devient « glow ») : on la
+// retrouve par un de ses morceaux déjà connus, sinon par l'adresse sans son suffixe numérique.
+function playerFallbacks(rel) {
+  const list = [];
+  if (rel.album_id) list.push({ what: urlParam(rel.url) });
+  if (rel.known_track_id) list.push({ what: `track=${rel.known_track_id}`, viaTrack: true });
+  const short = rel.url.replace(/-\d+$/, '');
+  if (short !== rel.url) list.push({ what: urlParam(short), check: true });
+  return list;
+}
+let attempt = null;
+const plain = (t) => (t || '').normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g, '');
+// Renvoie false si ce que montre le lecteur n'est pas (encore) la release voulue.
+function acceptPlayer(m) {
+  const a = attempt; attempt = null;
+  if (a?.viaTrack && m.album.id && !release.url.includes('/track/')) {
+    loadPlayer(`album=${m.album.id}`); return false;          // morceau retrouvé : on charge son album
+  }
+  if (a?.check && release.title) {
+    const x = plain(release.title), y = plain(m.album.title);
+    if (!y || !(x.startsWith(y) || y.startsWith(x))) { tryFallback(); return false; }
+  }
+  return true;
+}
+function tryFallback() {
+  attempt = fallbacks.shift() || null;
+  if (attempt) { status('Release renommée ou déplacée, recherche…'); loadPlayer(attempt.what); return; }
+  $('begin').hidden = true;
+  status("Cette release n'est plus disponible sur Bandcamp (retirée, ou pas encore publiée). → pour passer.");
 }
 function renderHead() {
   $('title').textContent = release.title || release.label || 'Nouvelle release';
@@ -347,12 +384,15 @@ window.addEventListener('message', (e) => {
   const m = e.data, name = tracks[m.index]?.title;
   clearTimeout(helloTimer); $('ext').hidden = true;
   switch (m.type) {
+    case 'unavailable': tryFallback(); break;
     case 'ready': {
+      if (!acceptPlayer(m)) break;
       $('player').classList.remove('tall');
       tracks = m.tracks; playerReady = true;
       const single = release.url.includes('/track/') && tracks.length === 1;
       release.title = (single ? tracks[0].title : m.album.title) || release.title;
       release.artist = m.album.artist || release.artist;
+      if (m.album.url?.includes(release.url.includes('/track/') ? '/track/' : '/album/')) release.url = m.album.url;
       renderHead(); renderTracks();
       saved = api(`/releases/${release.id}/tracks`, 'PUT', { album: m.album, tracks });
       saved.catch(() => toast("Liste des morceaux non enregistrée : les likes ne marcheront pas sur cette release."));
@@ -365,16 +405,59 @@ window.addEventListener('message', (e) => {
     case 'track-error': status(`${name} : lecture impossible, morceau suivant`); break;
     case 'autoplay-blocked': begun = false; $('begin').hidden = false; status('Le navigateur attend un clic pour lancer le son.'); break;
     case 'challenge': $('begin').hidden = true; $('player').classList.add('tall');
-      status('Release indisponible, ou Bandcamp demande une vérification : regarde dans le lecteur.'); break;
+      status('Bandcamp demande une vérification : regarde dans le lecteur.'); break;
     case 'finished': startAdvance(); break;
     case 'key': onKey(m.key); break;
   }
 });
 
 // --- Prélikes ----------------------------------------------------------------
+// Likes envoyés par l'extension : elle ouvre la page et clique sur le bouton wishlist.
+let bridge = false, sending = null;            // sending : Map clé -> ids des pistes en cours
+const canSend = (url) => { try { const u = new URL(url); return u.protocol === 'https:' && u.hostname.endsWith('.bandcamp.com'); } catch (_) { return false; } };
+const jobFor = (url, ids, album, albumId) => ({ key: ids.join(','), url, type: album ? 'album' : 'track', id: album ? albumId : ids[0], ids });
+function sendLikes(jobs) {
+  if (sending || !jobs.length) return;
+  sending = new Map(jobs.map(j => [j.key, j.ids]));
+  sendStatus(`Envoi à Bandcamp… (${jobs.length})`); lockSend();
+  window.postMessage({ source: 'snips-app', type: 'like', jobs: jobs.map(({ ids, ...j }) => j) }, location.origin);
+}
+const sendStatus = (t) => { $('send-status').textContent = t; };
+const lockSend = () => document.querySelectorAll('.send, #send-all').forEach(b => { b.disabled = !!sending; });
+window.addEventListener('message', async (e) => {
+  if (e.source !== window || e.origin !== location.origin || e.data?.source !== 'snips-ext') return;
+  const m = e.data;
+  if (m.type === 'bridge-ready') { if (!bridge) { bridge = true; if (view === 'likes') renderLikes(); } return; }
+  if (!sending) return;
+  if (m.type === 'like-result') {
+    const ids = sending.get(m.key);
+    if (!ids) return;
+    if (m.result === 'done') {
+      sending.delete(m.key); sending.ok = (sending.ok || 0) + 1;
+      sendStatus(`${sending.ok} ajouté(s) à ta wishlist${sending.size ? `, encore ${sending.size}…` : '.'}`);
+      await api('/prelikes/done', 'POST', { track_ids: ids }).catch(err => sendStatus(err.message));
+    } else {
+      sending.failed = true;
+      sendStatus(`Like non envoyé : ${m.detail || 'erreur inconnue'}. Il reste dans la liste.`);
+    }
+  }
+  if (m.type === 'like-end') {
+    sending = null;
+    applyCounts(await api('/sessions/current')); if (release) renderTracks();
+    await renderLikes();
+  }
+});
+window.postMessage({ source: 'snips-app', type: 'bridge?' }, location.origin);
+
 async function renderLikes() {
   const groups = await api('/prelikes').catch(() => null);
   if (!groups) { $('groups').replaceChildren(el('p', { textContent: 'Le serveur ne répond pas.' })); return; }
+  const all = !bridge ? [] : (groups || []).flatMap(g => g.complete && g.tracks.length > 1
+    ? [jobFor(g.release.url, g.tracks.map(t => t.id), true, g.release.album_id)]
+    : g.tracks.map(t => jobFor(t.url, [t.id], false))).filter(j => canSend(j.url));
+  $('send-all').hidden = all.length < 2;
+  $('send-all').textContent = `Tout liker (${all.length})`;
+  $('send-all').onclick = () => sendLikes(all);
   if (!groups.length) { $('groups').replaceChildren(el('p', { className: 'muted', textContent: 'Aucun prélike pour le moment.' })); return; }
   const refresh = async () => { applyCounts(await api('/sessions/current')); renderTracks(); await renderLikes(); };
   const act = async (path, body, text, ids) => {
@@ -383,8 +466,10 @@ async function renderLikes() {
       toast(text, async () => { await api('/prelikes', 'POST', { track_ids: ids, liked: true }); await refresh(); });
     } catch (e) { toast(e.message); }
   };
-  const buttons = (url, ids, primary) => [
-    el('a', { className: `btn${primary ? ' primary' : ''}`, href: safeUrl(url), target: '_blank', rel: 'noopener', textContent: 'Ouvrir sur Bandcamp ↗' }),
+  const buttons = (url, ids, album, albumId) => [
+    bridge && canSend(url) ? el('button', { className: 'primary send', textContent: album ? "Liker l'album" : 'Liker',
+      onclick: () => sendLikes([jobFor(url, ids, album, albumId)]) }) : null,
+    el('a', { className: 'btn', href: safeUrl(url), target: '_blank', rel: 'noopener', textContent: 'Ouvrir ↗' }),
     el('button', { textContent: "C'est fait", onclick: () => act('/prelikes/done', { track_ids: ids }, 'Marqué comme ajouté à ta wishlist.', ids) }),
     el('button', { textContent: 'Retirer', onclick: () => act('/prelikes', { track_ids: ids, liked: false }, 'Prélike retiré.', ids) }),
   ];
@@ -395,9 +480,10 @@ async function renderLikes() {
       el('div', {}, el('strong', { textContent: r.title || 'Release' }), el('div', { textContent: r.artist || '' }),
         album ? el('div', { className: 'badge', textContent: `♥ Album complet (${ids.length} morceaux)` }) : null));
     return el('article', { className: 'card' }, head, album
-      ? el('div', { className: 'row', style: 'margin-bottom:0' }, ...buttons(r.url, ids, true))
-      : el('ul', {}, ...g.tracks.map(t => el('li', {}, el('span', { className: 'grow', textContent: `♥ ${t.title}` }), ...buttons(t.url, [t.id])))));
+      ? el('div', { className: 'row', style: 'margin-bottom:0' }, ...buttons(r.url, ids, true, r.album_id).filter(Boolean))
+      : el('ul', {}, ...g.tracks.map(t => el('li', {}, el('span', { className: 'grow', textContent: `♥ ${t.title}` }), ...buttons(t.url, [t.id], false).filter(Boolean)))));
   }));
+  lockSend();
 }
 function show(v) {
   view = v;

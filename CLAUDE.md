@@ -33,7 +33,8 @@ Single-user, **fully local** FastAPI app bound to `127.0.0.1`. The pipeline is:
 Gmail release emails -> release URL -> SQLite queue
   -> UI embeds Bandcamp's official EmbeddedPlayer (…/EmbeddedPlayer/…/url=<release url>/)
   -> extension content script, inside that iframe, chains snippets (seek/click) and reports to the UI
-  -> ❤️ = local "prelike" -> user adds it to the wishlist on Bandcamp
+  -> ❤️ = local "prelike" -> "Liker" in Prélikes: the extension opens the page in the user's own browser
+     and clicks the wishlist button (bridge.js -> background.js -> like.js), only on a direct user click
 ```
 
 **Bandcamp blocks non-browser clients** ("Client Challenge" / CAPTCHA on release pages, also seen with

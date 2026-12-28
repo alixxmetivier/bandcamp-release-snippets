@@ -2,7 +2,7 @@
 // Ne fait rien si le lecteur est affiché ailleurs que dans l'app. Aucun téléchargement,
 // aucune requête : on ne fait que cliquer et déplacer la lecture dans le lecteur officiel.
 //
-// Lecteur -> app : hello | challenge | ready | progress | paused | free | autoplay-blocked
+// Lecteur -> app : hello | challenge | unavailable | ready | progress | paused | free | autoplay-blocked
 //                  | track-error | finished | key
 // App -> lecteur : play {index, count, length} | config {count, length} | pause
 (() => {
@@ -20,8 +20,10 @@
   const holder = document.querySelector('[data-player-data]');
   let data = null;
   try { data = JSON.parse(holder?.dataset.playerData || 'null'); } catch (_) { /* ignoré */ }
-  if (!data?.tracks?.length) {                 // vérification anti-robot ou release indisponible :
-    send('challenge');                         // c'est à l'utilisateur d'agir dans le cadre
+  if (!data?.tracks?.length) {
+    // Lecteur sans données : release retirée ou renommée. Pas de lecteur du tout : vérification
+    // anti-robot, c'est à l'utilisateur d'agir dans le cadre.
+    send(document.querySelector('#player') ? 'unavailable' : 'challenge');
     return;
   }
   const tracks = data.tracks.map((t, i) => ({
@@ -163,6 +165,6 @@
   });
 
   send('ready', {
-    album: { id: data.album_id, title: data.album_title, artist: data.artist }, tracks,
+    album: { id: data.album_id, title: data.album_title, artist: data.artist, url: data.linkback }, tracks,
   });
 })();

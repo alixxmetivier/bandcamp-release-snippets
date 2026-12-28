@@ -50,5 +50,6 @@ def _group(rel, ids, tracks, added, complete):
         "release": rel.model_dump(), "complete": complete,
         "added_at": max(added[i] for i in ids),
         "tracks": [{"id": i, "title": tracks[i].title if i in tracks else None,
+                    # Sans adresse connue : page de l'album, où l'extension retrouve le morceau.
                     "url": (tracks[i].url if i in tracks else None) or rel.url} for i in ids],
     }

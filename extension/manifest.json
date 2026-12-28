@@ -1,15 +1,26 @@
 {
   "manifest_version": 3,
-  "name": "Release Snippets — lecture automatique",
-  "version": "0.2.0",
-  "description": "Enchaîne les extraits dans le lecteur intégré Bandcamp, uniquement quand il est affiché par l'app locale Release Snippets.",
+  "name": "Release Snippets — écoute et likes",
+  "version": "0.3.0",
+  "description": "Pour l'app locale Release Snippets : enchaîne les extraits dans le lecteur intégré Bandcamp et ajoute à ta wishlist ce que tu likes dans l'app.",
   "minimum_chrome_version": "111",
+  "background": { "service_worker": "background.js" },
   "content_scripts": [
     {
       "matches": ["https://bandcamp.com/EmbeddedPlayer/*"],
       "js": ["player.js"],
       "all_frames": true,
       "run_at": "document_end"
+    },
+    {
+      "matches": ["http://localhost:8000/app/*", "http://127.0.0.1:8000/app/*"],
+      "js": ["bridge.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://*.bandcamp.com/album/*", "https://*.bandcamp.com/track/*"],
+      "js": ["like.js"],
+      "run_at": "document_idle"
     }
   ]
 }

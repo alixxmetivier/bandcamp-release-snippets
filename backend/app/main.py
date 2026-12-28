@@ -75,8 +75,12 @@ def _state(s: Session, run: models.SessionRun) -> dict:
         s.add(run); s.commit()
     to_listen = s.exec(select(func.count()).select_from(models.Release)
                        .where(models.Release.state == "ready")).one()
+    release = rel.model_dump() if rel else None
+    if release:                                  # de quoi retrouver une release renommée
+        release["known_track_id"] = s.exec(select(models.Track.id).where(
+            models.Track.release_id == rel.id)).first()
     return {
-        "release": rel.model_dump() if rel else None,
+        "release": release,
         "to_listen": to_listen,
         "listened": run.processed_count,
         "prev": _preview(_last_listened(s)),     # aperçus affichés de part et d'autre
@@ -219,6 +223,10 @@ def save_tracks(rid: int, payload: dict, s: Session = Depends(get_session)):
     single = "/track/" in rel.url and len(tracks) == 1
     rel.title = (tracks[0].get("title") if single else album.get("title")) or rel.title
     rel.artist = album.get("artist") or rel.artist
+    url = album.get("url") or ""                 # adresse actuelle (elle change si le label renomme)
+    kind = "/track/" if "/track/" in rel.url else "/album/"
+    if url.startswith("https://") and kind in url:
+        rel.url = url.split("?")[0]
     rel.track_ids = json.dumps([int(t["id"]) for t in tracks])
     s.add(rel)
     for t in tracks:
