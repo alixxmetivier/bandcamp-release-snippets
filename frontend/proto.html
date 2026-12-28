@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype — lecture automatique</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, sans-serif; max-width: 720px; margin: 0 auto; padding: 16px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:12px 0; }
+  .muted { opacity:.65; }
+  iframe { width:100%; height:472px; border:0; border-radius:10px; background:#8882; }
+  button { font:inherit; padding:8px 14px; border-radius:10px; border:1px solid #8886; background:transparent; cursor:pointer; }
+  button.primary { background:#2f62d9; border-color:#2f62d9; color:#fff; }
+  #status { padding:10px 12px; border:1px solid #8886; border-radius:10px; }
+  #status.warn { border-color:#e0a021; background:#e0a02118; }
+  ol { list-style:none; padding:0; margin:12px 0; }
+  li { display:flex; gap:10px; align-items:center; padding:6px 8px; border-radius:8px; }
+  li.on { background:#5b8cff26; }
+  li .t { flex:1; text-align:left; border:0; padding:4px; }
+  .like[aria-pressed=true] { color:#e0245e; border-color:#e0245e; }
+  input { font:inherit; width:4.5em; padding:6px; }
+</style>
+</head>
+<body>
+<h1 id="title">Prototype — lecture automatique</h1>
+<p id="status" role="status">Clique sur « Démarrer ».</p>
+<div class="row">
+  <button class="primary" id="start">Démarrer</button>
+  <label>Extraits <input id="count" type="number" min="1" max="8" value="4"></label>
+  <label>Durée (s) <input id="length" type="number" min="5" max="45" value="25"></label>
+</div>
+<div id="player"></div>
+<ol id="tracks"></ol>
+<p id="likes" class="muted"></p>
+<div class="row">
+  <button id="prev">↑ Précédente</button>
+  <button id="next">Suivante ↓</button>
+</div>
+<p class="muted">← → morceau · ↑ ↓ release · espace : liker · A : tout l'album. Les likes de cette page de test ne sont pas enregistrés.</p>
+
+<script>
+const RELEASES = [
+  { name: 'Safe Journey EP', url: 'https://shiverrecords.bandcamp.com/album/safe-journey-ep' },
+  { name: 'NOSMOKING04', url: 'https://hardlinesounds.bandcamp.com/album/nosmoking04' },
+];
+const $ = (id) => document.getElementById(id);
+const liked = new Set();
+let pos = 0, frame = null, tracks = [], current = -1, hello = false, helloTimer = null;
+
+const settings = () => ({
+  count: Math.min(8, Math.max(1, +$('count').value || 4)),
+  length: Math.min(45, Math.max(5, +$('length').value || 25)),
+});
+const tell = (type, data = {}) => frame?.contentWindow.postMessage(
+  { source: 'snips-app', type, ...settings(), ...data }, 'https://bandcamp.com');
+function status(text, warn = false) {
+  $('status').textContent = text; $('status').classList.toggle('warn', warn);
+}
+
+function openRelease(i) {
+  if (!RELEASES[i]) { status('Fini : les 2 releases ont été parcourues.'); return; }
+  pos = i; tracks = []; current = -1; hello = false; render();
+  $('title').textContent = RELEASES[i].name;
+  status('Chargement du lecteur…');
+  frame = document.createElement('iframe');
+  frame.allow = 'autoplay';
+  frame.title = 'Lecteur Bandcamp';
+  frame.src = 'https://bandcamp.com/EmbeddedPlayer/size=large/tracklist=true/url='
+    + encodeURIComponent(RELEASES[i].url) + '/';
+  $('player').replaceChildren(frame);
+  clearTimeout(helloTimer);
+  helloTimer = setTimeout(() => {
+    if (!hello) status("Extension non détectée : écoute manuelle, avec le bouton lecture du lecteur.", true);
+  }, 8000);
+}
+
+function render() {
+  $('tracks').replaceChildren(...tracks.map((t, i) => {
+    const li = document.createElement('li'); li.classList.toggle('on', i === current);
+    const like = document.createElement('button'); like.className = 'like';
+    like.textContent = liked.has(t.id) ? '♥' : '♡';
+    like.setAttribute('aria-pressed', liked.has(t.id));
+    like.setAttribute('aria-label', `Liker ${t.title}`);
+    like.onclick = () => toggleLike(i);
+    const b = document.createElement('button'); b.className = 't';
+    b.textContent = `${i + 1}. ${t.title}${t.playable ? '' : ' (achat uniquement)'}`;
+    b.disabled = !t.playable; b.onclick = () => tell('play', { index: i });
+    li.append(like, b); return li;
+  }));
+  const n = tracks.filter(t => liked.has(t.id)).length;
+  $('likes').textContent = !n ? '' : n === tracks.length
+    ? "♥ Album complet : c'est l'album qui sera liké." : `♥ ${n} morceau(x) sur ${tracks.length}.`;
+}
+function toggleLike(i) {
+  const id = tracks[i]?.id; if (!id) return;
+  liked.has(id) ? liked.delete(id) : liked.add(id); render();
+}
+function toggleAlbum() {
+  const all = tracks.every(t => liked.has(t.id));
+  tracks.forEach(t => all ? liked.delete(t.id) : liked.add(t.id)); render();
+}
+function moveTrack(step) {
+  let i = current + step;
+  while (tracks[i] && !tracks[i].playable) i += step;
+  if (tracks[i]) tell('play', { index: i });
+}
+function onKey(key) {
+  if (!frame) return false;
+  if (key === 'ArrowLeft') moveTrack(-1);
+  else if (key === 'ArrowRight') moveTrack(1);
+  else if (key === 'ArrowUp') { if (pos > 0) openRelease(pos - 1); }
+  else if (key === 'ArrowDown') openRelease(pos + 1);
+  else if (key === ' ') toggleLike(current);
+  else if (key === 'a' || key === 'A') toggleAlbum();
+  else return false;
+  return true;
+}
+
+window.addEventListener('message', (e) => {
+  if (!frame || e.source !== frame.contentWindow || e.origin !== 'https://bandcamp.com') return;
+  const m = e.data; if (m?.source !== 'snips-player') return;
+  hello = true;
+  const name = tracks[m.index]?.title;
+  if (m.type === 'ready') { tracks = m.tracks; render(); tell('play', { index: 0 }); }
+  if (m.type === 'progress') { current = m.index; render(); status(`${name} — extrait ${m.snippet}/${m.count}`); }
+  if (m.type === 'paused') status(`${name} — en pause`);
+  if (m.type === 'free') status(`${name} — écoute libre, la suite reprendra au morceau suivant`);
+  if (m.type === 'track-error') status(`${name} : lecture impossible, morceau suivant.`, true);
+  if (m.type === 'autoplay-blocked') { current = m.index; status('Le navigateur bloque le son automatique : clique sur un morceau.', true); }
+  if (m.type === 'challenge') status('Bandcamp demande une vérification ou la release est indisponible : regarde dans le lecteur.', true);
+  if (m.type === 'finished') openRelease(pos + 1);
+  if (m.type === 'key') onKey(m.key);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches('input')) return;
+  if (onKey(e.key)) e.preventDefault();
+});
+$('start').onclick = () => openRelease(0);
+$('prev').onclick = () => onKey('ArrowUp');
+$('next').onclick = () => onKey('ArrowDown');
+$('count').onchange = $('length').onchange = () => tell('config');
+</script>
+</body>
+</html>
