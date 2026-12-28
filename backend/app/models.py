@@ -37,6 +37,7 @@ class Track(SQLModel, table=True):
     item_id: Optional[int] = None
     item_type: Optional[str] = None       # 'a' | 't'
     purchase_only: bool = False
+    album_only: Optional[bool] = None     # pas vendue seule : seul l'album est likable (None = inconnu)
     full_file_path: Optional[str] = None
 
 class WishlistAction(SQLModel, table=True):

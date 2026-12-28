@@ -30,7 +30,8 @@ cd backend
 - Onglet **Prélikes** : « Liker » ouvre la page dans un onglet et clique sur le bouton wishlist, avec ta
   session Bandcamp de ce navigateur (il faut y être connecté). Pour les labels qui ont leur propre site,
   ou sans l'extension : « Ouvrir » la page, l'ajouter à la main, puis « C'est fait ».
-  Si tous les morceaux d'une release sont likés, c'est l'album qui est proposé, pas chaque morceau.
+  C'est l'album qui est liké si tous ses morceaux le sont, ou si un morceau liké n'est pas vendu seul
+  (étiquette « album uniquement » à l'écoute).
 
 ## Prérequis
 Python 3.9+, Chrome ou Edge.

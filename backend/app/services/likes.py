@@ -1,5 +1,5 @@
 """Prélikes regroupés par release. Règle : si toutes les pistes d'une release sont
-prélikées, on like l'album et non les pistes une par une."""
+prélikées, ou si l'une d'elles n'est pas vendue seule, on like l'album et non les pistes."""
 import json
 
 from sqlmodel import select
@@ -46,8 +46,11 @@ def grouped_prelikes(session) -> list:
     return sorted(groups, key=lambda g: g["added_at"], reverse=True)
 
 def _group(rel, ids, tracks, added, complete):
+    album_only = any(i in tracks and tracks[i].album_only for i in ids)
     return {
         "release": rel.model_dump(), "complete": complete,
+        # Une release « /track/ » n'a pas de page d'album : toujours likée comme morceau.
+        "like_album": "/track/" not in rel.url and (album_only or (complete and len(ids) > 1)),
         "added_at": max(added[i] for i in ids),
         "tracks": [{"id": i, "title": tracks[i].title if i in tracks else None,
                     # Sans adresse connue : page de l'album, où l'extension retrouve le morceau.

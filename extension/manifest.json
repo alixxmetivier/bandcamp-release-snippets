@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Release Snippets — écoute et likes",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Pour l'app locale Release Snippets : enchaîne les extraits dans le lecteur intégré Bandcamp et ajoute à ta wishlist ce que tu likes dans l'app.",
   "minimum_chrome_version": "111",
   "background": { "service_worker": "background.js" },

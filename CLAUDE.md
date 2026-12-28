@@ -48,7 +48,8 @@ Do not reintroduce them or try to evade the challenge.
 - `backend/app/services/gmail_client.py` — OAuth (`gmail.modify`), mail parsing, trash/untrash. Only
   `setup_gmail` may open the consent browser (`interactive=True`); the server raises `GmailAuthError`.
 - `backend/app/services/likes.py` — groups prelikes; when every track of a release (`Release.track_ids`) is
-  preliked, the album is liked instead of the tracks.
+  preliked, or one is `album_only` (not sold individually, so Bandcamp can only wishlist the album), the album
+  is liked instead of the tracks.
 - `backend/app/db.py` — `init_db` adds missing nullable columns to existing tables (no migration tool).
 - `extension/player.js` — the postMessage protocol is documented at the top; it only acts when framed by
   `localhost:8000` / `127.0.0.1:8000`. Users must reload the unpacked extension after changes.

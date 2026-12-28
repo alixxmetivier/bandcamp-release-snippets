@@ -57,6 +57,7 @@
   .grow { flex:1; }
   .check { display:inline-flex; gap:8px; align-items:center; cursor:pointer; }
   .keys { font-size:.85rem; }
+  .tag { font-size:.78rem; font-weight:400; padding:2px 8px; border:1px solid var(--line); border-radius:999px; white-space:nowrap; }
   kbd { font:inherit; font-size:.85em; padding:1px 6px; border:1px solid var(--line); border-bottom-width:2px; border-radius:6px; }
   .card { border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:12px; }
   .card ul { list-style:none; margin:10px 0 0; padding:0; }
@@ -132,7 +133,7 @@
 </section>
 
 <section id="likes" role="tabpanel" aria-labelledby="tab-likes" hidden>
-  <p class="muted">« Liker » ajoute à ta wishlist, avec le compte Bandcamp connecté dans ce navigateur. Un album dont tous les morceaux sont likés est regroupé en un seul like.</p>
+  <p class="muted">« Liker » ajoute à ta wishlist, avec le compte Bandcamp connecté dans ce navigateur. C'est l'album qui est liké si tous ses morceaux le sont, ou si un morceau n'est pas vendu seul.</p>
   <div class="row"><button id="send-all" class="primary" hidden></button><span id="send-status" role="status"></span></div>
   <div id="groups"></div>
 </section>
@@ -302,11 +303,15 @@ function renderTracks() {
     like.setAttribute('aria-pressed', on); like.setAttribute('aria-label', `Liker ${t.title}`);
     const play = el('button', { className: 't', disabled: !t.playable, onclick: () => playTrack(i),
       textContent: `${i + 1}. ${t.title}${t.playable ? '' : ' (achat uniquement)'}` });
-    return el('li', { className: i === current ? 'on' : '' }, like, play);
+    const tag = t.albumOnly ? el('span', { className: 'tag', textContent: "album uniquement",
+      title: "Pas vendu seul sur Bandcamp : le liker like l'album" }) : null;
+    return el('li', { className: i === current ? 'on' : '' }, like, play, tag);
   }));
   const all = tracks.length > 0 && tracks.every(t => liked.has(t.id));
+  const viaTrack = !all && !release?.url.includes('/track/') && tracks.some(t => t.albumOnly && liked.has(t.id));
   $('like-all').hidden = tracks.length < 2;
-  $('like-all').textContent = all ? "♥ Album complet : c'est l'album qui sera liké" : "♡ Tout l'album";
+  $('like-all').textContent = all ? "♥ Album complet : c'est l'album qui sera liké"
+    : viaTrack ? "♥ Morceau non vendu seul : c'est l'album qui sera liké" : "♡ Tout l'album";
   $('like-all').setAttribute('aria-pressed', all);
 }
 async function toggleLike(indexes) {
@@ -314,6 +319,7 @@ async function toggleLike(indexes) {
   if (!ids.length) return;
   const on = !ids.every(id => liked.has(id));
   const rid = release?.id;
+  if (on && ids.length === 1) checkSale(indexes[0]);
   ids.forEach(id => on ? liked.add(id) : liked.delete(id)); renderTracks();     // retour immédiat
   try {
     await saved;                                       // les pistes doivent exister côté serveur
@@ -324,6 +330,18 @@ async function toggleLike(indexes) {
   }
   $('tab-likes').textContent = liked.size ? `Prélikes (${liked.size})` : 'Prélikes';
   if (release?.id === rid) renderTracks();
+}
+// Demande au lecteur si ce morceau est vendu seul (une fois par morceau).
+function checkSale(i) {
+  const t = tracks[i];
+  if (!t || t.albumOnly !== undefined || t.checking || release.url.includes('/track/')) return;
+  t.checking = true; tell('check', { id: t.id });
+}
+async function setAlbumOnly(id, albumOnly) {
+  const t = tracks.find(x => x.id === id);
+  if (t) { t.albumOnly = albumOnly; renderTracks(); }
+  await saved.catch(() => {});
+  await api(`/tracks/${id}/album-only`, 'PUT', { album_only: albumOnly }).catch(() => {});
 }
 const toggleAlbum = () => toggleLike(tracks.map((_, i) => i));
 
@@ -395,11 +413,14 @@ window.addEventListener('message', (e) => {
       if (m.album.url?.includes(release.url.includes('/track/') ? '/track/' : '/album/')) release.url = m.album.url;
       renderHead(); renderTracks();
       saved = api(`/releases/${release.id}/tracks`, 'PUT', { album: m.album, tracks });
+      { const list = tracks;
+        saved.then(r => { list.forEach(t => { if (t.id in r.album_only) t.albumOnly = r.album_only[t.id]; }); if (tracks === list) renderTracks(); }, () => {}); }
       saved.catch(() => toast("Liste des morceaux non enregistrée : les likes ne marcheront pas sur cette release."));
       if (begun && view === 'listen') playTrack(0); else status('Prêt.');
       break;
     }
-    case 'progress': heard = true; current = m.index; renderTracks(); status(`${name} : extrait ${m.snippet}/${m.count}`); break;
+    case 'sale': setAlbumOnly(m.id, m.albumOnly); break;
+    case 'progress': heard = true; current = m.index; saved.then(() => checkSale(m.index), () => {}); renderTracks(); status(`${name} : extrait ${m.snippet}/${m.count}`); break;
     case 'paused': status(`${name} : en pause`); break;
     case 'free': status(`${name} : écoute libre, les extraits reprennent au morceau suivant`); break;
     case 'track-error': status(`${name} : lecture impossible, morceau suivant`); break;
@@ -437,8 +458,8 @@ window.addEventListener('message', async (e) => {
       sendStatus(`${sending.ok} ajouté(s) à ta wishlist${sending.size ? `, encore ${sending.size}…` : '.'}`);
       await api('/prelikes/done', 'POST', { track_ids: ids }).catch(err => sendStatus(err.message));
     } else {
-      sending.failed = true;
-      sendStatus(`Like non envoyé : ${m.detail || 'erreur inconnue'}. Il reste dans la liste.`);
+      if (m.result === 'album-only') await setAlbumOnly(ids[0], true);
+      sendStatus(`Like non envoyé : ${m.detail || 'erreur inconnue'}. Il reste dans la liste${m.result === 'album-only' ? ", à liker comme album" : ''}.`);
     }
   }
   if (m.type === 'like-end') {
@@ -452,7 +473,7 @@ window.postMessage({ source: 'snips-app', type: 'bridge?' }, location.origin);
 async function renderLikes() {
   const groups = await api('/prelikes').catch(() => null);
   if (!groups) { $('groups').replaceChildren(el('p', { textContent: 'Le serveur ne répond pas.' })); return; }
-  const all = !bridge ? [] : (groups || []).flatMap(g => g.complete && g.tracks.length > 1
+  const all = !bridge ? [] : (groups || []).flatMap(g => g.like_album
     ? [jobFor(g.release.url, g.tracks.map(t => t.id), true, g.release.album_id)]
     : g.tracks.map(t => jobFor(t.url, [t.id], false))).filter(j => canSend(j.url));
   $('send-all').hidden = all.length < 2;
@@ -474,11 +495,12 @@ async function renderLikes() {
     el('button', { textContent: 'Retirer', onclick: () => act('/prelikes', { track_ids: ids, liked: false }, 'Prélike retiré.', ids) }),
   ];
   $('groups').replaceChildren(...groups.map(g => {
-    const ids = g.tracks.map(t => t.id), r = g.release, album = g.complete && ids.length > 1;
+    const ids = g.tracks.map(t => t.id), r = g.release, album = g.like_album;
     const head = el('div', { className: 'release', style: 'margin:0' },
       r.cover_url ? el('img', { src: safeUrl(r.cover_url), alt: '' }) : null,
       el('div', {}, el('strong', { textContent: r.title || 'Release' }), el('div', { textContent: r.artist || '' }),
-        album ? el('div', { className: 'badge', textContent: `♥ Album complet (${ids.length} morceaux)` }) : null));
+        album ? el('div', { className: 'badge', textContent: g.complete ? `♥ Album complet (${ids.length} morceau${ids.length > 1 ? 'x' : ''})`
+          : `♥ L'album sera liké : ${g.tracks.map(t => t.title).join(', ')} (pas vendu au morceau)` }) : null));
     return el('article', { className: 'card' }, head, album
       ? el('div', { className: 'row', style: 'margin-bottom:0' }, ...buttons(r.url, ids, true, r.album_id).filter(Boolean))
       : el('ul', {}, ...g.tracks.map(t => el('li', {}, el('span', { className: 'grow', textContent: `♥ ${t.title}` }), ...buttons(t.url, [t.id], false).filter(Boolean)))));

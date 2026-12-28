@@ -34,8 +34,10 @@
   for (let i = 0; i < 40 && !owned() && !visible('#wishlist-msg'); i++) await sleep(250);
   if (owned()) return verdict('done', 'déjà fait');
   if (!visible('#wishlist-msg')) return verdict('error', 'bouton wishlist introuvable');
+  const button = document.querySelector('#wishlist-msg a') || document.querySelector('#wishlist-msg');
+  if (job.type === 'track' && /\balbum\b/i.test(button.title)) return verdict('album-only', 'ce morceau n\'est pas vendu seul');
   await sleep(800);                            // laisse la page brancher ses boutons
-  (document.querySelector('#wishlist-msg a') || document.querySelector('#wishlist-msg')).click();
+  button.click();
   for (let i = 0; i < 40; i++) {
     await sleep(250);
     if (owned()) { await sleep(700); return verdict('done'); }   // laisse partir la requête

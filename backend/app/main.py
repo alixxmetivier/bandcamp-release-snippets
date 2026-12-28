@@ -238,6 +238,17 @@ def save_tracks(rid: int, payload: dict, s: Session = Depends(get_session)):
         tr.url = url if url.startswith("https://") else None
         s.add(tr)
     s.commit()
+    known = s.exec(select(models.Track).where(models.Track.id.in_([int(t["id"]) for t in tracks]))).all()
+    return {"album_only": {t.id: t.album_only for t in known if t.album_only is not None}}
+
+@app.put("/tracks/{tid}/album-only")
+def set_album_only(tid: int, payload: dict, s: Session = Depends(get_session)):
+    """Bandcamp ne vend pas ce morceau seul (ou si) : décide entre liker le morceau ou l'album."""
+    tr = s.get(models.Track, tid)
+    if not tr:
+        raise HTTPException(404, "Piste inconnue")
+    tr.album_only = bool(payload.get("album_only"))
+    s.add(tr); s.commit()
     return {"status": "ok"}
 
 # ---- Prélikes --------------------------------------------------------------

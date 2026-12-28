@@ -3,8 +3,8 @@
 // aucune requête : on ne fait que cliquer et déplacer la lecture dans le lecteur officiel.
 //
 // Lecteur -> app : hello | challenge | unavailable | ready | progress | paused | free | autoplay-blocked
-//                  | track-error | finished | key
-// App -> lecteur : play {index, count, length} | config {count, length} | pause
+//                  | track-error | finished | key | sale {id, albumOnly}
+// App -> lecteur : play {index, count, length} | config {count, length} | pause | check {id}
 (() => {
   const APP_ORIGINS = ['http://localhost:8000', 'http://127.0.0.1:8000'];
   const appOrigin = window.parent !== window ? location.ancestorOrigins?.[0] : null;
@@ -140,6 +140,18 @@
     }
   }, true);
 
+  // Un morceau non vendu seul ne peut pas être liké seul : Bandcamp like l'album. Son propre
+  // lecteur le dit (pas de lien d'achat). Demandé par l'app pour le morceau écouté ou liké.
+  async function checkSale(id) {
+    if (!tracks.some(t => t.id === id)) return;
+    try {
+      const page = await (await fetch(`/EmbeddedPlayer/size=large/track=${id}/`)).text();
+      const d = JSON.parse(new DOMParser().parseFromString(page, 'text/html')
+        .querySelector('[data-player-data]').dataset.playerData);
+      if (d?.tracks?.length) send('sale', { id, albumOnly: !d.linkback_action && !!d.album_id });
+    } catch (_) { /* inconnu : on n'affirme rien */ }
+  }
+
   function jump(step) {
     let i = (cur ? cur.index : 0) + step;
     while (tracks[i] && !tracks[i].playable) i += step;
@@ -158,9 +170,10 @@
     if (e.source !== window.parent || e.origin !== appOrigin) return;
     const m = e.data;
     if (m?.source !== 'snips-app') return;
-    active = true;
+    if (m.type !== 'check') active = true;
     if (m.count) config = { count: m.count, length: m.length };
     if (m.type === 'play') start(m.index || 0);
+    if (m.type === 'check') { checkSale(m.id); return; }
     if (m.type === 'pause') audio()?.pause();
   });
 
