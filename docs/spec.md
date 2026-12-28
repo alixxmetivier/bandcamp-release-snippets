@@ -1,6 +1,14 @@
 # Spec — Bandcamp Release Snippets & Wishlist
 
-**Version :** 0.6 (prêt à coder)
+**Version :** 0.7
+
+> **Changement majeur (0.7, décembre 2026)** : Bandcamp bloque désormais les accès automatisés à ses pages.
+> Le scraping, le téléchargement, ffmpeg et le like automatique (§3.2, §3.3, §3.5, §14, §15) sont
+> **remplacés** par le lecteur intégré officiel, piloté dans le navigateur par l'extension `extension/`.
+> Les extraits gardent les mêmes positions (15 à 85 %). Le like devient un prélike local, à confirmer sur
+> Bandcamp ; si tous les morceaux d'une release sont likés, on like l'album. En cas de contradiction avec
+> la suite du document, ce paragraphe et le `README.md` font foi.
+
 *(0.6 : outil de setup auth Bandcamp par navigateur piloté, crumb à la volée — §15.)*
 **But :** parcourir les mails de sortie Bandcamp, générer des extraits audio courts pour chaque piste (+ écoute de la piste entière depuis le début), les écouter depuis une interface (PC + mobile), et liker (wishlist) la track en un clic.
 

@@ -1,62 +1,34 @@
 # Bandcamp Release Snippets & Wishlist
 
-Parcourt les mails de sortie Bandcamp (Gmail), génère des extraits audio courts par
-piste (+ lecture intégrale), les fait écouter depuis une interface web locale (sur le
-PC), et permet de liker (wishlist) la track en un clic.
+Fait défiler les sorties annoncées par les mails Bandcamp (Gmail), enchaîne tout seul des extraits
+de chaque morceau dans le lecteur intégré officiel, et garde les coups de cœur à ajouter à la wishlist.
 
-Spec complète (v0.5, prête à coder) : [`docs/spec.md`](docs/spec.md).
+App **locale**, sur le PC uniquement (`127.0.0.1`). Rien n'est téléchargé depuis Bandcamp : c'est le
+navigateur qui joue le lecteur officiel, piloté par une petite extension.
 
-## État
-Implémenté et testé :
-- [x] Découpage snippets ffmpeg (`-c copy`), positions 15/38/62/85 % + garde-fous
-- [x] Parsing `data-tralbum` (détection des pistes « achat uniquement »)
-- [x] Client Gmail : OAuth desktop, listing, décodage HTML, extraction release+pochette, corbeille
-- [x] Fetch + download Bandcamp (idempotent) + orchestrateur d'ingestion (retry/backoff)
-- [x] Coffre chiffré des secrets (Fernet)
-- [x] API FastAPI complète : profil, sessions, next, releases, audio snippet, piste entière (Range), like
-- [x] Front « une release à la fois » + PWA (manifest + service worker)
-
-À finaliser en local (dépend de tes accès) :
-- [ ] `secrets/credentials.json` (projet Google Cloud + API Gmail) pour activer l'ingestion
-- [ ] Endpoint wishlist exact à **capturer** (DevTools) — plumbing prêt, cf. spec §15
-- [ ] Import de l'auth Bandcamp (cookies + fan_id + crumb) dans le coffre chiffré
+Conception : [`docs/spec.md`](docs/spec.md).
 
 ## Démarrage
-```bash
+```powershell
 cd backend
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
-# UI : http://localhost:8000
+.\run.ps1          # crée le venv au premier lancement ; UI : http://localhost:8000
 ```
-> App **locale** : l'écoute est bornée sur `127.0.0.1`, accessible uniquement depuis
-> le navigateur du PC (pas d'exposition réseau, pas d'accès distant).
-L'app démarre même sans configuration : `POST /sessions` renverra simplement une note
-« Gmail non configuré » et `/like` restera `pending` tant que l'auth Bandcamp n'est pas importée.
 
-## Configuration
-1. **Gmail** — Google Cloud : activer l'API Gmail, créer un OAuth client *Desktop*,
-   déposer le fichier téléchargé tel quel sous `backend/secrets/credentials.json`.
-   Puis, depuis `backend/` (venv déjà créé, cf. Démarrage) :
-   ```powershell
-   .\setup_gmail.ps1
-   ```
-   Une fenêtre de consentement Google s'ouvre ; `token.json` est créé (scope `gmail.modify`). Cf. spec §13.
-   > ⚠️ Dépose `credentials.json` **brut** (ne l'ouvre/édite pas — un caractère parasite
-   > le rend illisible et le consentement échoue sans message clair). L'app le signale
-   > désormais dans l'UI (encart Gmail).
-2. **Wishlist / auth Bandcamp** — login navigateur (Playwright). Depuis `backend/`, venv déjà créé (cf. Démarrage) :
-   ```powershell
-   .\setup_bandcamp.ps1
-   ```
-   Le script télécharge Chromium au besoin, puis ouvre une fenêtre : connecte-toi à
-   Bandcamp (2FA/captcha inclus). Cookies + fan_id sont ensuite chiffrés dans `backend/secrets/`.
-   > ⚠️ Lance-le via ce script (ou `.\.venv\Scripts\python.exe setup_bandcamp.py`), **pas**
-   > `python setup_bandcamp.py` : le `python` global peut être une pré-version (ex. 3.13 alpha)
-   > qui fait planter Chromium **sans message** — la fenêtre ne s'ouvre jamais.
-   >
-   > Reste à confirmer une fois l'URL/payload exacts du cœur (DevTools) dans `app/services/bandcamp.py`. Cf. spec §15.
+## Configuration (une seule fois)
+1. **Gmail** : dans Google Cloud, activer l'API Gmail, créer un client OAuth *Desktop* et déposer le
+   fichier **brut** sous `backend/secrets/credentials.json`. Puis, depuis `backend/` : `.\setup_gmail.ps1`.
+   > Projet Google Cloud en mode « Testing » : la connexion expire tous les 7 jours. L'app le signale ;
+   > relancer `.\setup_gmail.ps1`.
+2. **Lecture automatique** : dans Chrome, ouvrir `chrome://extensions`, activer le mode développeur,
+   « Charger l'extension non empaquetée », choisir le dossier `extension/`. Après une mise à jour du
+   projet, cliquer sur ↻ sur la carte de l'extension. Sans elle, l'écoute reste possible à la main.
+
+## Utilisation
+- `←` `→` morceau, `↑` `↓` release, `espace` liker le morceau, `A` liker tout l'album.
+- « Suivante » met le mail à la corbeille (décochable) ; « Annuler » ou « Précédente » l'en ressort.
+- « Garder pour plus tard » renvoie la release en fin de file sans toucher au mail.
+- Onglet **Prélikes** : ouvrir chaque lien sur Bandcamp pour l'ajouter à la wishlist, puis « C'est fait ».
+  Si tous les morceaux d'une release sont likés, c'est l'album qui est proposé, pas chaque morceau.
 
 ## Prérequis
-- Python 3.9+
-- `ffmpeg` / `ffprobe` dans le PATH
+Python 3.9+, Chrome ou Edge.

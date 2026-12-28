@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Release Snippets — lecture automatique",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Enchaîne les extraits dans le lecteur intégré Bandcamp, uniquement quand il est affiché par l'app locale Release Snippets.",
   "minimum_chrome_version": "111",
   "content_scripts": [

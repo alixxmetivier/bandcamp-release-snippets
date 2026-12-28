@@ -3,789 +3,434 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bandcamp Snippets</title>
+<title>Release Snippets</title>
 <link rel="manifest" href="/app/manifest.webmanifest">
-<meta name="theme-color" content="#5b8cff">
+<meta name="theme-color" content="#2f62d9">
 <style>
-  :root { color-scheme: light dark; }
-  body { font-family: system-ui, sans-serif; max-width: 720px; margin: 0 auto; padding: 16px; }
-  header { display:flex; justify-content:space-between; align-items:center; gap:8px; }
-  .progress { font-size:.85rem; opacity:.7; }
-  .tabs, .actions, .settings { display:flex; gap:8px; flex-wrap:wrap; margin:16px 0; }
-  .cover { width:min(240px, 100%); border-radius:12px; aspect-ratio:1; object-fit:cover; background:#8883; }
-  h1 { font-size:1.15rem; margin:.6rem 0 .2rem; }
-  h2 { font-size:1.05rem; margin:1.25rem 0 .5rem; }
-  .artist { opacity:.7; margin:0 0 1rem; }
-  .release-meta { display:flex; justify-content:space-between; gap:12px; align-items:flex-start; }
-  .track-nav { display:flex; align-items:center; gap:8px; white-space:nowrap; margin-top:.6rem; }
-  .track-nav button { padding:6px 10px; }
-  .track { border-top:1px solid #8884; padding:12px 0; }
-  .track h3 { font-size:1rem; margin:0 0 .4rem; }
-  .snips { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-  audio { height:34px; max-width:100%; }
-  button, input { font:inherit; }
-  button { padding:8px 14px; border-radius:10px; border:1px solid #8886; background:transparent; cursor:pointer; }
-  button.primary, button.tab.active { background:#5b8cff; color:#fff; border-color:#5b8cff; }
-  .like.on { color:#e0245e; border-color:#e0245e; }
-  .muted { opacity:.6; }
-  .note { margin:0 0 16px; font-size:.95rem; }
-  .hidden { display:none !important; pointer-events:none !important; opacity:0 !important; }
-  .settings { align-items:end; }
-  .settings label { display:grid; gap:4px; font-size:.9rem; }
-  .settings input { width:96px; padding:8px 10px; border-radius:10px; border:1px solid #8886; background:transparent; }
-  .toggle { display:inline-flex; align-items:center; gap:10px; padding:8px 12px; border:1px solid #8886; border-radius:999px; cursor:pointer; user-select:none; }
-  .toggle-dot { width:18px; height:18px; border-radius:999px; border:1px solid #8886; background:#8884; transition:all .2s ease; }
-  .toggle.on { border-color:#5b8cff; background:#5b8cff22; }
-  .toggle.on .toggle-dot { background:#5b8cff; border-color:#5b8cff; box-shadow:0 0 0 4px #5b8cff22 inset; }
-  .prelikes { display:grid; gap:12px; margin-bottom:80px; }
-  .prelike-card { border:1px solid #8884; border-radius:12px; padding:12px; }
-  .prelike-cover { width:96px; height:96px; border-radius:10px; object-fit:cover; background:#8883; }
-  .prelike-head { display:flex; gap:12px; align-items:flex-start; margin-bottom:8px; }
-  .prelike-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
-  .modal-backdrop { position:fixed; inset:0; background:#0008; display:flex; align-items:center; justify-content:center; padding:16px; }
-  .modal { max-width:420px; width:100%; background:Canvas; color:CanvasText; border:1px solid #8886; border-radius:14px; padding:16px; box-shadow:0 16px 48px #0004; }
-  .modal-actions { display:flex; gap:8px; margin-top:12px; }
-  kbd { font:inherit; font-size:.78em; line-height:1; padding:2px 6px; border:1px solid #8886; border-bottom-width:2px; border-radius:6px; background:#8881; }
-  button kbd { margin:0 2px; }
-  .shortcuts-hint { margin:8px 0 0; font-size:.82rem; opacity:.6; display:flex; gap:14px; flex-wrap:wrap; }
-  .shortcuts-hint span { display:inline-flex; align-items:center; gap:5px; }
-  .bc-status { margin:0 0 14px; padding:10px 12px; border-radius:10px; font-size:.9rem; line-height:1.4; border:1px solid #8886; }
-  .bc-status.warn { border-color:#e0a021; background:#e0a02118; }
-  .bc-status.ok { border-color:#39a06a; background:#39a06a18; }
-  .bc-status code { padding:1px 5px; border-radius:5px; background:#8883; font-size:.9em; }
-  .header-right { display:flex; align-items:center; gap:10px; }
-  .loading-pill { font-size:.76rem; padding:3px 10px; border-radius:999px; white-space:nowrap;
-    border:1px solid #5b8cff55; background:#5b8cff1a; color:#5b8cff; animation:loadingpulse 1.2s ease-in-out infinite; }
-  @keyframes loadingpulse { 0%,100%{opacity:.55;} 50%{opacity:1;} }
+  :root { color-scheme: light dark; --accent:#2f62d9; --like:#d81b56; --line:#8885; --soft:#8881; }
+  @media (prefers-color-scheme: dark) { :root { --like:#ff6b95; } }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { font-family:system-ui, sans-serif; line-height:1.45; max-width:720px; margin:0 auto; padding:16px 16px 96px; }
+  button, input, a.btn { font:inherit; }
+  button, a.btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:40px; padding:6px 14px;
+    border:1px solid var(--line); border-radius:10px; background:transparent; color:inherit; cursor:pointer; text-decoration:none; }
+  button:hover:not(:disabled), a.btn:hover { background:var(--soft); }
+  button:disabled { opacity:.45; cursor:default; }
+  .primary, a.btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .primary:hover:not(:disabled), a.btn.primary:hover { background:#2553bd; }
+  :focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+  .muted { opacity:.72; }
+  header { display:flex; align-items:center; gap:8px; margin-bottom:16px; }
+  header .count { margin-left:auto; font-size:.9rem; }
+  .tab[aria-selected=true] { border-color:var(--accent); box-shadow:inset 0 -3px 0 var(--accent); font-weight:600; }
+  .box { padding:12px 14px; border:1px solid var(--line); border-radius:12px; margin:0 0 14px; }
+  .box.warn { border-color:#c98a12; background:#e0a02118; }
+  .box code { padding:1px 5px; border-radius:5px; background:#8883; }
+  .fields { display:flex; flex-wrap:wrap; gap:14px; align-items:center; }
+  .fields input[type=number] { width:4.6em; padding:7px; border:1px solid var(--line); border-radius:8px; background:transparent; color:inherit; }
+  .release { display:flex; gap:14px; align-items:center; margin-bottom:12px; }
+  .release img, .card img { width:72px; height:72px; border-radius:10px; object-fit:cover; background:#8883; flex:none; }
+  h1 { font-size:1.25rem; line-height:1.25; margin:0; overflow-wrap:anywhere; }
+  .release p { margin:4px 0 0; }
+  #player { position:relative; height:200px; border-radius:12px; overflow:hidden; background:var(--soft); }
+  #player iframe { width:100%; height:100%; border:0; display:block; }
+  #player.tall { height:470px; }
+  #begin { position:absolute; inset:0; display:grid; place-items:center; background:#0009; }
+  #status { min-height:1.45em; margin:10px 0; font-variant-numeric:tabular-nums; }
+  #tracks { list-style:none; margin:0; padding:0; }
+  #tracks li { display:flex; align-items:center; gap:6px; padding:3px 6px; border-radius:10px; }
+  #tracks li.on { background:#5b8cff2b; font-weight:600; }
+  #tracks .t { flex:1; justify-content:flex-start; text-align:left; border:0; overflow-wrap:anywhere; }
+  .like { min-width:44px; padding:6px; font-size:1.1rem; }
+  .like[aria-pressed=true] { color:var(--like); border-color:var(--like); }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:14px 0; }
+  .grow { flex:1; }
+  .check { display:inline-flex; gap:8px; align-items:center; cursor:pointer; }
+  .keys { font-size:.85rem; }
+  kbd { font:inherit; font-size:.85em; padding:1px 6px; border:1px solid var(--line); border-bottom-width:2px; border-radius:6px; }
+  .card { border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:12px; }
+  .card ul { list-style:none; margin:10px 0 0; padding:0; }
+  .card li { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:6px 0; border-top:1px solid var(--line); }
+  .badge { color:var(--like); font-weight:600; }
+  #toast { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); display:flex; gap:12px; align-items:center;
+    width:max-content; max-width:calc(100% - 24px); padding:8px 8px 8px 16px; border-radius:12px; background:#1d2230; color:#fff; box-shadow:0 8px 30px #0006; }
+  #toast button { border-color:#fff6; }
+  #toast button:hover { background:#fff2; }
+  @media (max-width:480px) { header { flex-wrap:wrap; } #next { flex:1 1 100%; order:-1; } }
 </style>
 </head>
 <body>
 <header>
-  <strong>🎧 Release Snippets</strong>
-  <span class="header-right">
-    <span class="loading-pill hidden" id="loading">⏳ chargement des prochaines releases…</span>
-    <span class="progress" id="progress">—</span>
-  </span>
+  <div role="tablist" style="display:flex;gap:8px">
+    <button class="tab" role="tab" id="tab-listen" aria-selected="true" aria-controls="listen">Écoute</button>
+    <button class="tab" role="tab" id="tab-likes" aria-selected="false" aria-controls="likes">Prélikes</button>
+  </div>
+  <span class="count muted" id="count" aria-live="polite"></span>
+  <button id="settings-btn" aria-label="Réglages" aria-expanded="false" aria-controls="settings">⚙</button>
 </header>
 
-<div class="tabs">
-  <button class="tab active" id="tab-listen">Écoute</button>
-  <button class="tab" id="tab-prelikes">Prélikes</button>
+<div id="settings" class="box" hidden>
+  <div class="fields">
+    <label>Extraits par morceau <input id="s-count" type="number" min="1" max="8"></label>
+    <label>Durée (s) <input id="s-length" type="number" min="5" max="45"></label>
+  </div>
+</div>
+<div id="gmail" class="box warn" hidden></div>
+<div id="ext" class="box warn" hidden>
+  <strong>Lecture automatique inactive</strong> : l'extension n'est pas détectée. Tu peux écouter avec le bouton lecture
+  du lecteur. Pour l'activer : ouvre <code>chrome://extensions</code>, active le mode développeur, « Charger l'extension
+  non empaquetée », choisis le dossier <code>extension</code> du projet, puis recharge cette page.
 </div>
 
-<p class="note muted" id="note"></p>
-
-<section id="listen-view">
-  <div class="settings">
-    <label>Nb de snippets
-      <input id="snippet-count" type="number" min="1" max="8" value="4">
-    </label>
-    <label>Durée (sec)
-      <input id="snippet-length" type="number" min="15" max="45" value="15">
-    </label>
-    <button id="save-profile">Appliquer</button>
-  </div>
-  <p class="muted" id="settings-help">Appliquer régénère les extraits des releases chargées, sans retélécharger les pistes déjà présentes.</p>
-  <p id="gmail-status" class="bc-status hidden"></p>
-  <div id="release"><p class="muted">Chargement…</p></div>
-  <div class="actions">
-    <button id="prev" title="Release précédente (↑)"><kbd>↑</kbd> Release précédente</button>
-    <button class="primary" id="next" title="Release suivante (↓)">Release suivante <kbd>↓</kbd></button>
-    <button id="delete-email-toggle" class="toggle on" type="button" aria-pressed="true">
-      <span class="toggle-dot" aria-hidden="true"></span>
-      <span id="delete-email-label">Supprimer le mail en passant à la suivante</span>
-    </button>
-  </div>
-  <p class="shortcuts-hint">
-    <span><kbd>←</kbd><kbd>→</kbd> piste préc./suiv.</span>
-    <span><kbd>↑</kbd><kbd>↓</kbd> release préc./suiv.</span>
-    <span><kbd>espace</kbd> prélike</span>
-  </p>
-</section>
-
-<section id="prelikes-view" class="hidden">
-  <h2>Prélikes</h2>
-  <p id="bandcamp-status" class="bc-status hidden"></p>
-  <div id="prelikes" class="prelikes"><p class="muted">Chargement…</p></div>
-</section>
-
-<div id="advance-modal" class="modal-backdrop hidden" hidden aria-hidden="true">
-  <div class="modal">
-    <strong>Fin des extraits</strong>
-    <p>Passer à la release suivante ?</p>
-    <p class="muted" id="advance-countdown"></p>
-    <div class="modal-actions">
-      <button id="stay-here">Rester sur cette release</button>
-      <button class="primary" id="go-next">Passer à la suivante</button>
+<main>
+<section id="listen" role="tabpanel" aria-labelledby="tab-listen">
+  <p id="empty" class="muted">Chargement…</p>
+  <div id="current" hidden>
+    <div class="release">
+      <img id="cover" alt="">
+      <div><h1 id="title"></h1><p id="by"></p><p id="meta" class="muted"></p></div>
     </div>
+    <div id="player"><div id="frame-slot" style="height:100%"></div>
+      <div id="begin" hidden><button class="primary" id="begin-btn">▶ Démarrer l'écoute</button></div></div>
+    <p id="status" role="status"></p>
+    <div id="advance" class="box row" hidden>
+      <span class="grow" id="advance-text"></span>
+      <button id="stay">Rester</button>
+    </div>
+    <ol id="tracks"></ol>
+    <div class="row">
+      <button id="like-all" class="like" style="font-size:1rem;padding:6px 14px" aria-pressed="false" hidden></button>
+      <a class="btn" id="open" target="_blank" rel="noopener">Ouvrir sur Bandcamp ↗</a>
+    </div>
+    <div class="row">
+      <button id="prev">↑ Précédente</button>
+      <button id="later">Garder pour plus tard</button>
+      <span class="grow"></span>
+      <button id="next" class="primary">Suivante ↓</button>
+    </div>
+    <label class="check"><input type="checkbox" id="trash"> Mettre le mail à la corbeille avec « Suivante »</label>
+    <p class="muted keys"><kbd>←</kbd> <kbd>→</kbd> morceau · <kbd>↑</kbd> <kbd>↓</kbd> release · <kbd>espace</kbd> liker le morceau · <kbd>A</kbd> liker tout l'album</p>
   </div>
-</div>
+</section>
+
+<section id="likes" role="tabpanel" aria-labelledby="tab-likes" hidden>
+  <p class="muted">Ouvre chaque lien et ajoute-le à ta wishlist sur Bandcamp, puis coche « C'est fait ». Un album dont tous les morceaux sont likés est regroupé en un seul like.</p>
+  <div id="groups"></div>
+</section>
+</main>
+
+<div id="toast" role="status" hidden><span id="toast-text"></span><button id="toast-btn">Annuler</button></div>
 
 <script>
-const api = (p, o) => fetch(p, o).then(r => r.json());
-const note = document.getElementById('note');
-const progress = document.getElementById('progress');
-const loadingEl = document.getElementById('loading');
-const releaseBox = document.getElementById('release');
-const prelikesBox = document.getElementById('prelikes');
-const bandcampStatusEl = document.getElementById('bandcamp-status');
-const gmailStatusEl = document.getElementById('gmail-status');
-const listenView = document.getElementById('listen-view');
-const prelikesView = document.getElementById('prelikes-view');
-const prevBtn = document.getElementById('prev');
-const nextBtn = document.getElementById('next');
-const tabListen = document.getElementById('tab-listen');
-const tabPrelikes = document.getElementById('tab-prelikes');
-const snippetCountInput = document.getElementById('snippet-count');
-const snippetLengthInput = document.getElementById('snippet-length');
-const advanceModal = document.getElementById('advance-modal');
-const advanceCountdown = document.getElementById('advance-countdown');
-const deleteEmailToggle = document.getElementById('delete-email-toggle');
+const $ = (id) => document.getElementById(id);
+const BC = 'https://bandcamp.com';
+const ADVANCE_SEC = 8;
 
-let activeSnippetAudio = null;
-let activeFullTrackAudio = null;
-let advanceTimer = null;
-let advanceRemaining = 0;
-let currentView = 'listen';
-let currentReleaseId = null;
-let dismissedAdvanceReleaseId = null;
-let currentTracks = [];
-let currentTrackIndex = 0;
-let currentPrelikedTrackIds = new Set();
-let currentPrelikeIdByTrack = {};   // track_id -> prelike_id (pour retirer via le bouton)
-let snippetReplayNonce = 0;
-let sharedSnippetWrap = null;
-let sharedSnippetAudio = null;
-let deleteEmailOnNext = true;
-let autoStartedSession = false;
+let release = null, tracks = [], current = -1, liked = new Set();
+let frame = null, playerReady = false, heard = false, begun = false;
+let busy = false, view = 'listen', profile = { snippet_count: 4, snippet_length_sec: 15 };
+let helloTimer = null, advanceTimer = null, toastTimer = null, polling = false;
 
-function setNote(text = '', muted = true) {
-  note.textContent = text;
-  note.className = `note${muted ? ' muted' : ''}`;
+async function api(path, method = 'GET', body) {
+  const r = await fetch(path, { method, headers: body ? { 'Content-Type': 'application/json' } : {},
+    body: body ? JSON.stringify(body) : undefined });
+  const data = await r.json().catch(() => null);
+  if (!r.ok) throw Object.assign(new Error(data?.detail || `Erreur ${r.status}`), { status: r.status });
+  return data;
+}
+function el(tag, props = {}, ...children) {
+  const n = Object.assign(document.createElement(tag), props);
+  n.append(...children.filter(c => c != null)); return n;
+}
+const safeUrl = (u) => /^https?:\/\//.test(u || '') ? u : '#';
+const status = (text) => { $('status').textContent = text; };
+
+// --- Messages éphémères, avec « Annuler » ------------------------------------
+function toast(text, undo) {
+  clearTimeout(toastTimer);
+  $('toast-text').textContent = text;
+  $('toast-btn').hidden = !undo;
+  $('toast-btn').onclick = () => { $('toast').hidden = true; undo?.(); };
+  $('toast').hidden = false;
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 8000);
 }
 
-// Indicateur « chargement des prochaines releases » : reflète l'ingestion serveur.
-function showLoadingPill(on) {
-  loadingEl.classList.toggle('hidden', !on);
+// --- État serveur ------------------------------------------------------------
+function applyCounts(st) {
+  liked = new Set(st.preliked_track_ids);
+  $('count').textContent = `${st.to_listen} à écouter${st.ingesting ? ' · relève des mails…' : ''}`;
+  $('tab-likes').textContent = liked.size ? `Prélikes (${liked.size})` : 'Prélikes';
+  $('prev').disabled = !st.has_prev;
 }
-
-// Sonde l'ingestion en tâche de fond : met à jour la pastille + le compteur « chargées »,
-// et affiche la release dès qu'une devient prête (si on en attendait une). Boucle unique
-// (garde `ingestPolling`) qui s'arrête quand le serveur n'ingère plus.
-let ingestPolling = false;
-async function pollIngestStatus() {
-  const sd = await api('/sessions/current').catch(() => null);
-  if (!sd) { setTimeout(pollIngestStatus, 1500); return; }
-  const ingesting = !!sd.ingesting;
-  showLoadingPill(ingesting);
-  if (typeof sd.loaded_count === 'number') {
-    progress.textContent = sd.session
-      ? `${sd.session.processed_count} écoutées · ${sd.loaded_count} chargées`
-      : `${sd.loaded_count} chargées`;
-  }
-  if (!currentReleaseId && sd.current_release) {          // on attendait -> afficher la release
-    await showReadyRelease(sd.current_release);
-  } else if (!ingesting && !currentReleaseId && !sd.current_release) {
-    setNote('Aucune release prête pour le moment.', true);
-  }
-  if (ingesting) {
-    setTimeout(pollIngestStatus, 1500);
-  } else {
-    ingestPolling = false;
+function applyState(st) {
+  applyCounts(st);
+  if (st.release?.id !== release?.id || !st.release) showRelease(st.release);
+  else renderTracks();
+  if (!st.release) $('empty').textContent = st.ingesting
+    ? 'Relève de tes mails de sortie…' : 'Tout est écouté. Les prochaines sorties arriveront avec tes mails.';
+  if (st.ingesting) poll(); else refreshGmail();
+}
+async function poll() {
+  if (polling) return;
+  polling = true;
+  for (;;) {
+    await new Promise(r => setTimeout(r, 2000));
+    const st = await api('/sessions/current').catch(() => null);
+    if (!st || busy) continue;
+    if (!release && st.release) showRelease(st.release);
+    applyCounts(st);
+    if (!st.ingesting) { polling = false; if (!release) applyState(st); refreshGmail(); return; }
   }
 }
-function startIngestPolling() {
-  if (ingestPolling) return;
-  ingestPolling = true;
-  pollIngestStatus();
-}
-
-// Affiche une release fraîchement prête sans repasser par load() (évite la récursion polling).
-async function showReadyRelease(rel) {
-  currentReleaseId = rel.id;
-  setNote('');
-  const [tracks, prelikes] = await Promise.all([
-    api(`/releases/${rel.id}/tracks`).catch(() => []),
-    api('/prelikes').catch(() => []),
-  ]);
-  currentPrelikeIdByTrack = Object.fromEntries(prelikes.map(p => [p.track.id, p.id]));
-  renderRelease(rel, tracks, new Set(prelikes.map(p => p.track.id)));
-  const idx = Math.max(0, findPlayableTrackIndex(0, 1));
-  renderCurrentTrack(idx >= 0 ? idx : 0, { autoplaySnippets: true, stopAudio: false });
-  nextBtn.disabled = false;
-}
-
-function syncDeleteEmailToggle() {
-  deleteEmailToggle.classList.toggle('on', deleteEmailOnNext);
-  deleteEmailToggle.setAttribute('aria-pressed', deleteEmailOnNext ? 'true' : 'false');
-}
-
-function clearAdvancePrompt() {
-  if (advanceTimer) {
-    clearInterval(advanceTimer);
-    advanceTimer = null;
-  }
-  advanceRemaining = 0;
-  advanceCountdown.textContent = '';
-  advanceModal.hidden = true;
-  advanceModal.setAttribute('aria-hidden', 'true');
-  advanceModal.style.display = 'none';
-  advanceModal.style.pointerEvents = 'none';
-  advanceModal.classList.add('hidden');
-}
-
-function dismissAdvancePromptForCurrentRelease() {
-  dismissedAdvanceReleaseId = currentReleaseId;
-  clearAdvancePrompt();
-  setNote('Tu restes sur cette release.', true);
-}
-
-function stopActiveSnippetSequence() {
-  if (!activeSnippetAudio) return;
-  activeSnippetAudio.pause();
-  activeSnippetAudio.currentTime = 0;
-  activeSnippetAudio = null;
-}
-
-function stopActiveFullTrack() {
-  if (!activeFullTrackAudio) return;
-  activeFullTrackAudio.pause();
-  activeFullTrackAudio.currentTime = 0;
-  activeFullTrackAudio = null;
-}
-
-function showView(view) {
-  currentView = view;
-  tabListen.classList.toggle('active', view === 'listen');
-  tabPrelikes.classList.toggle('active', view === 'prelikes');
-  listenView.classList.toggle('hidden', view !== 'listen');
-  prelikesView.classList.toggle('hidden', view !== 'prelikes');
-  if (view !== 'listen') {
-    clearAdvancePrompt();
-    stopActiveSnippetSequence();
-    stopActiveFullTrack();
-  }
-}
-
-function isPlayableTrack(track) {
-  return !!track && !track.purchase_only && !!track.id;
-}
-
-function findPlayableTrackIndex(startIndex, step) {
-  for (let i = startIndex; i >= 0 && i < currentTracks.length; i += step) {
-    if (isPlayableTrack(currentTracks[i])) return i;
-  }
-  return -1;
-}
-
-function updateSnippetStatus(audio, label) {
-  const status = audio.parentElement.querySelector('.snippet-status');
-  if (status) status.textContent = label;
-}
-
-function withReplayToken(url) {
-  snippetReplayNonce += 1;
-  const joiner = url.includes('?') ? '&' : '?';
-  return `${url}${joiner}replay=${snippetReplayNonce}`;
-}
-
-function ensureSharedSnippetPlayer() {
-  if (sharedSnippetWrap) return sharedSnippetWrap;
-  sharedSnippetWrap = document.createElement('div');
-  sharedSnippetWrap.className = 'snips';
-  sharedSnippetWrap.innerHTML = `
-    <audio class="snippet-seq" controls preload="none"></audio>
-    <span class="muted snippet-status"></span>`;
-  sharedSnippetAudio = sharedSnippetWrap.querySelector('.snippet-seq');
-  wireSnippetSequence(sharedSnippetAudio);
-  return sharedSnippetWrap;
-}
-
-async function playSnippetSequence(audio, startIndex = 0) {
-  const snippets = JSON.parse(audio.dataset.snippets || '[]');
-  if (!snippets.length) return;
-  stopActiveFullTrack();
-  if (activeSnippetAudio && activeSnippetAudio !== audio) stopActiveSnippetSequence();
-  activeSnippetAudio = audio;
-  audio.dataset.index = String(startIndex);
-  audio.pause();
-  audio.currentTime = 0;
-  audio.removeAttribute('src');
-  audio.load();
-  audio.src = withReplayToken(snippets[startIndex]);
-  audio.load();
-  updateSnippetStatus(audio, `Extrait ${startIndex + 1}/${snippets.length}`);
-  try {
-    await audio.play();
-  } catch (_) {
-    updateSnippetStatus(audio, "Lecture auto bloquée par le navigateur");
-  }
-}
-
-function wireExclusiveFullTrack(audio) {
-  if (audio.dataset.wiredFullTrack === '1') return;
-  audio.dataset.wiredFullTrack = '1';
-  audio.addEventListener('play', () => {
-    clearAdvancePrompt();
-    stopActiveSnippetSequence();
-    if (activeFullTrackAudio && activeFullTrackAudio !== audio) {
-      stopActiveFullTrack();
-    }
-    activeFullTrackAudio = audio;
-  });
-  audio.addEventListener('ended', () => {
-    if (activeFullTrackAudio === audio) activeFullTrackAudio = null;
-    const nextIndex = findPlayableTrackIndex(currentTrackIndex + 1, 1);
-    if (nextIndex >= 0) {
-      renderCurrentTrack(nextIndex, { autoplaySnippets: true, stopAudio: false });
-    } else {
-      showAdvancePrompt();
-    }
-  });
-  audio.addEventListener('pause', () => {
-    if (activeFullTrackAudio === audio && !audio.ended) {
-      activeFullTrackAudio = null;
-    }
-  });
-}
-
-function wireSnippetSequence(audio) {
-  if (audio.dataset.wiredSnippet === '1') return;
-  audio.dataset.wiredSnippet = '1';
-
-  audio.addEventListener('play', async () => {
-    const snippets = JSON.parse(audio.dataset.snippets || '[]');
-    const idx = Number(audio.dataset.index || 0);
-    if (activeSnippetAudio && activeSnippetAudio !== audio) {
-      stopActiveSnippetSequence();
-      await playSnippetSequence(audio, idx);
-      return;
-    }
-    activeSnippetAudio = audio;
-    updateSnippetStatus(audio, snippets.length
-      ? `Extrait ${idx + 1}/${snippets.length}`
-      : 'Aucun extrait disponible');
-  });
-
-  audio.addEventListener('pause', () => {
-    const snippets = JSON.parse(audio.dataset.snippets || '[]');
-    if (!audio.ended && activeSnippetAudio === audio) {
-      const idx = Number(audio.dataset.index || 0);
-      updateSnippetStatus(audio, snippets.length
-        ? `Pause extrait ${idx + 1}/${snippets.length}`
-        : 'Pause');
-    }
-  });
-
-  audio.addEventListener('ended', async () => {
-    const snippets = JSON.parse(audio.dataset.snippets || '[]');
-    const idx = Number(audio.dataset.index || 0);
-    if (idx + 1 < snippets.length) {
-      await playSnippetSequence(audio, idx + 1);
-      return;
-    }
-    updateSnippetStatus(audio, `${snippets.length} extraits lus`);
-    if (activeSnippetAudio === audio) activeSnippetAudio = null;
-    audio.dataset.index = "0";
-    audio.src = snippets[0];
-    audio.currentTime = 0;
-    const nextIndex = findPlayableTrackIndex(currentTrackIndex + 1, 1);
-    if (nextIndex >= 0) {
-      renderCurrentTrack(nextIndex, { autoplaySnippets: true, stopAudio: false });
-    } else {
-      showAdvancePrompt();
-    }
-  });
-}
-
-function primeSnippetSequence(track) {
-  ensureSharedSnippetPlayer();
-  const snippets = (track.snippets || []).map(sn => `/snippets/${sn.id}/audio`);
-  sharedSnippetAudio.dataset.snippets = JSON.stringify(snippets);
-  sharedSnippetAudio.dataset.index = "0";
-  sharedSnippetAudio.pause();
-  sharedSnippetAudio.currentTime = 0;
-  sharedSnippetAudio.removeAttribute('src');
-  sharedSnippetAudio.load();
-  if (snippets.length) {
-    sharedSnippetAudio.src = snippets[0];
-  }
-  updateSnippetStatus(sharedSnippetAudio, snippets.length
-    ? `${snippets.length} extraits enchaînés`
-    : 'Aucun extrait disponible');
-}
-
-async function loadProfile() {
-  const profile = await api('/profile').catch(() => null);
-  if (!profile) return null;
-  snippetCountInput.value = profile.snippet_count;
-  snippetLengthInput.value = profile.snippet_length_sec;
-  return profile;
-}
-
-async function refreshPrelikes() {
-  const entries = await api('/prelikes').catch(() => []);
-  renderPrelikes(entries);
-  return entries;
-}
-
-// Indique dans l'UI l'état de la connexion Gmail (l'ingestion des releases en dépend).
-let gmailConfigured = null;
-async function refreshGmailStatus() {
+async function refreshGmail() {
   const st = await api('/setup/gmail/status').catch(() => null);
-  gmailConfigured = st ? !!st.configured : null;
-  if (!gmailStatusEl) return gmailConfigured;
-  if (!st || gmailConfigured) {
-    gmailStatusEl.className = 'bc-status hidden';
-    return gmailConfigured;
-  }
-  let msg;
-  if (!st.credentials_present) {
-    msg = `⚠️ <strong>Gmail non configuré</strong> — dépose le client OAuth <em>Desktop</em> (Google Cloud) dans <code>backend/secrets/credentials.json</code>, puis lance <code>.\\setup_gmail.ps1</code>.`;
-  } else if (!st.credentials_valid) {
-    msg = `⚠️ <strong>credentials.json illisible</strong> — re-télécharge le client OAuth <em>Desktop</em> (fichier brut, non modifié) et remplace <code>backend/secrets/credentials.json</code>, puis lance <code>.\\setup_gmail.ps1</code>.`;
-  } else if (st.token_rejected) {
-    msg = `⚠️ <strong>Connexion Gmail expirée</strong> — depuis <code>backend/</code>, relance <code>.\\setup_gmail.ps1</code>, puis recharge.`;
+  const box = $('gmail');
+  box.hidden = !st || st.configured;
+  if (box.hidden) return;
+  const cmd = el('code', { textContent: 'backend\\setup_gmail.ps1' });
+  if (!st.credentials_present || !st.credentials_valid) {
+    box.replaceChildren(el('strong', { textContent: 'Gmail non configuré' }), ' : dépose le client OAuth Desktop (fichier brut) dans ',
+      el('code', { textContent: 'backend/secrets/credentials.json' }), ', puis lance ', cmd, '.');
   } else {
-    msg = `⚠️ <strong>Gmail pas encore connecté</strong> — aucune release ne peut être chargée. Depuis <code>backend/</code>, lance <code>.\\setup_gmail.ps1</code> (une fenêtre de consentement Google s'ouvre), puis recharge.`;
-  }
-  gmailStatusEl.className = 'bc-status warn';
-  gmailStatusEl.innerHTML = msg;
-  return gmailConfigured;
-}
-
-// Indique dans l'UI si la connexion Bandcamp est faite (les likes en dépendent).
-let bandcampConfigured = null;
-async function refreshBandcampStatus() {
-  const st = await api('/setup/bandcamp/status').catch(() => null);
-  bandcampConfigured = st ? !!st.configured : null;
-  if (!bandcampStatusEl) return bandcampConfigured;
-  if (bandcampConfigured) {
-    bandcampStatusEl.className = 'bc-status ok';
-    bandcampStatusEl.innerHTML = `✅ Bandcamp connecté${st.fan_id ? ` (fan_id ${st.fan_id})` : ''} — les likes partent vers ta wishlist.`;
-  } else {
-    bandcampStatusEl.className = 'bc-status warn';
-    bandcampStatusEl.innerHTML = `⚠️ <strong>Bandcamp non connecté</strong> — tu peux prélike ici, mais rien n'est envoyé à ta wishlist tant que la connexion n'est pas faite.<br>`
-      + `Pour connecter : depuis <code>backend/</code>, lance <code>python setup_bandcamp.py</code> (une fenêtre de connexion Bandcamp s'ouvre), puis reviens ici.`;
-  }
-  bandcampStatusEl.classList.remove('hidden');
-  return bandcampConfigured;
-}
-
-async function ensureSessionStarted() {
-  if (autoStartedSession) return null;
-  autoStartedSession = true;
-  return api('/sessions', {method:'POST'});
-}
-
-function renderPrelikes(entries) {
-  if (!entries.length) {
-    prelikesBox.innerHTML = '<p class="muted">Aucun prélike pour le moment.</p>';
-    return;
-  }
-  prelikesBox.innerHTML = entries.map(entry => `
-    <article class="prelike-card" data-prelike="${entry.id}">
-      <div class="prelike-head">
-        ${entry.release?.cover_url ? `<img class="prelike-cover" src="${entry.release.cover_url}">` : ''}
-        <div>
-          <strong>${entry.track.title ?? '(sans titre)'}</strong>
-          <div class="muted">${entry.release?.artist ?? ''}</div>
-          <div class="muted">${entry.release?.title ?? ''}</div>
-        </div>
-      </div>
-      <audio controls preload="none" src="/tracks/${entry.track.id}/audio"></audio>
-      <div class="prelike-actions">
-        <button class="primary do-like">Liker</button>
-        <button class="drop-prelike">Retirer</button>
-      </div>
-    </article>`).join('');
-
-  prelikesBox.querySelectorAll('audio').forEach(wireExclusiveFullTrack);
-
-  prelikesBox.querySelectorAll('.do-like').forEach(btn => btn.onclick = async () => {
-    const card = btn.closest('.prelike-card');
-    const res = await api(`/prelikes/${card.dataset.prelike}/like`, {method:'POST'});
-    await refreshPrelikes();
-    if (res.status === 'done') { setNote('Track likée sur Bandcamp.', true); return; }
-    await refreshBandcampStatus();
-    if (bandcampConfigured === false) {
-      setNote("Like non envoyé : Bandcamp n'est pas connecté (voir l'encart en haut des Prélikes).", false);
-    } else {
-      setNote(`Like non envoyé : ${res.detail || res.note || 'erreur inconnue'}`, false);
-    }
-  });
-
-  prelikesBox.querySelectorAll('.drop-prelike').forEach(btn => btn.onclick = async () => {
-    const card = btn.closest('.prelike-card');
-    await fetch(`/prelikes/${card.dataset.prelike}`, {method:'DELETE'});
-    await refreshPrelikes();
-    setNote('Track retirée des prélikes.', true);
-  });
-}
-
-async function advanceToNextRelease({ autoplay = true } = {}) {
-  clearAdvancePrompt();
-  const res = await api('/sessions/current/next', {
-    method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({delete_email: deleteEmailOnNext}),
-  }).catch(() => null);
-  if (res && res.ingesting) showLoadingPill(true);   // retour de fenêtre en tâche de fond
-  await load({ autoplay, stopAudio: true });
-}
-
-function showAdvancePrompt() {
-  if (!currentReleaseId || dismissedAdvanceReleaseId === currentReleaseId) return;
-  clearAdvancePrompt();
-  advanceRemaining = 15;
-  advanceCountdown.textContent = `Passage automatique dans ${advanceRemaining}s.`;
-  advanceModal.hidden = false;
-  advanceModal.setAttribute('aria-hidden', 'false');
-  advanceModal.style.display = 'flex';
-  advanceModal.style.pointerEvents = 'auto';
-  advanceModal.classList.remove('hidden');
-  advanceTimer = setInterval(async () => {
-    advanceRemaining -= 1;
-    if (advanceRemaining <= 0) {
-      clearAdvancePrompt();
-      await advanceToNextRelease({ autoplay: true });
-      return;
-    }
-    advanceCountdown.textContent = `Passage automatique dans ${advanceRemaining}s.`;
-  }, 1000);
-}
-
-function setPrelikeButton(btn, on) {
-  btn.classList.toggle('on', on);
-  btn.textContent = on ? '✓ Préliké' : '＋ Prélike';
-}
-
-function renderCurrentTrack(index, { autoplaySnippets = false, stopAudio = true } = {}) {
-  if (!currentTracks.length) return;
-  clearAdvancePrompt();
-  if (stopAudio) {
-    stopActiveSnippetSequence();
-    stopActiveFullTrack();
-  }
-  currentTrackIndex = Math.max(0, Math.min(index, currentTracks.length - 1));
-  const track = currentTracks[currentTrackIndex];
-  const panel = document.getElementById('track-panel');
-  panel.innerHTML = '';
-  const el = document.createElement('div');
-  el.className = 'track';
-  if (track.purchase_only) {
-    el.innerHTML = `<h3 class="muted">${track.title} · achat uniquement</h3>`;
-  } else {
-    el.innerHTML = `
-      <h3>${track.title}</h3>
-      <p><button class="like ${currentPrelikedTrackIds.has(track.id) ? 'on' : ''}" data-track="${track.id}" title="Prélike / retirer (espace)">${currentPrelikedTrackIds.has(track.id) ? '✓ Préliké' : '＋ Prélike'}</button></p>
-      <p><audio class="full-track" controls preload="none" src="/tracks/${track.id}/audio"></audio>
-         <span class="muted">piste entière</span></p>
-      `;
-  }
-  panel.appendChild(el);
-
-  document.getElementById('track-counter').textContent = `${currentTrackIndex + 1}/${currentTracks.length}`;
-  document.getElementById('prev-track').disabled = currentTrackIndex <= 0;
-  document.getElementById('next-track').disabled = currentTrackIndex >= currentTracks.length - 1;
-
-  if (isPlayableTrack(track)) {
-    primeSnippetSequence(track);
-    panel.querySelector('.track').appendChild(ensureSharedSnippetPlayer());
-  }
-  panel.querySelectorAll('audio.full-track').forEach(wireExclusiveFullTrack);
-  panel.querySelectorAll('.like').forEach(btn => btn.onclick = async () => {
-    const tid = +btn.dataset.track;
-    if (currentPrelikedTrackIds.has(tid)) {          // déjà préliké -> on retire
-      const pid = currentPrelikeIdByTrack[tid];
-      if (pid != null) await fetch(`/prelikes/${pid}`, {method:'DELETE'});
-      currentPrelikedTrackIds.delete(tid);
-      delete currentPrelikeIdByTrack[tid];
-      setPrelikeButton(btn, false);
-      setNote('Track retirée des prélikes.', true);
-    } else {                                          // pas encore -> on ajoute
-      const res = await api('/prelikes', {method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({track_id: tid})});
-      currentPrelikedTrackIds.add(tid);
-      if (res && res.prelike && res.prelike.id != null) currentPrelikeIdByTrack[tid] = res.prelike.id;
-      setPrelikeButton(btn, true);
-      setNote('Track ajoutée aux prélikes.', true);
-    }
-    await refreshPrelikes();
-  });
-
-  if (autoplaySnippets && isPlayableTrack(track)) {
-    if (sharedSnippetAudio && JSON.parse(sharedSnippetAudio.dataset.snippets || '[]').length) {
-      playSnippetSequence(sharedSnippetAudio, 0);
-    }
+    box.replaceChildren(el('strong', { textContent: st.token_rejected ? 'Connexion Gmail expirée' : 'Gmail pas encore connecté' }),
+      ' : lance ', cmd, ', puis recharge cette page.');
   }
 }
 
-function renderRelease(rel, tracks, prelikedTrackIds) {
-  if (!rel) {
-    releaseBox.innerHTML = '<p class="muted">Aucune release en file.</p>';
-    return;
-  }
-  currentTracks = tracks || [];
-  currentPrelikedTrackIds = prelikedTrackIds;
-  releaseBox.innerHTML = `
-    ${rel.cover_url ? `<img class="cover" src="${rel.cover_url}">` : ''}
-    <div class="release-meta">
-      <div>
-        <h1>${rel.title ?? '(sans titre)'}</h1>
-        <p class="artist">${rel.artist ?? ''}</p>
-      </div>
-      <div class="track-nav">
-        <button id="prev-track" title="Piste précédente (←)"><kbd>←</kbd></button>
-        <strong id="track-counter">0/0</strong>
-        <button id="next-track" title="Piste suivante (→)"><kbd>→</kbd></button>
-      </div>
-    </div>
-    <div id="track-panel"></div>`;
-  document.getElementById('prev-track').onclick = () => renderCurrentTrack(currentTrackIndex - 1, { autoplaySnippets: true, stopAudio: true });
-  document.getElementById('next-track').onclick = () => renderCurrentTrack(currentTrackIndex + 1, { autoplaySnippets: true, stopAudio: true });
+// --- Release courante --------------------------------------------------------
+function showRelease(rel) {
+  stopAdvance(); clearTimeout(helloTimer);
+  release = rel; tracks = []; current = -1; playerReady = heard = false; frame = null;
+  $('current').hidden = !rel; $('empty').hidden = !!rel;
+  $('frame-slot').replaceChildren(); $('player').classList.remove('tall');
+  if (!rel) return;
+  renderHead(); renderTracks(); status('Chargement du lecteur…');
+  frame = el('iframe', { title: 'Lecteur Bandcamp', allow: 'autoplay' });
+  // Grand lecteur avec sa liste (en partie masquée) : l'extension clique dans cette liste.
+  frame.src = `${BC}/EmbeddedPlayer/size=large/artwork=small/tracklist=true/url=${encodeURIComponent(rel.url)}/`;
+  $('frame-slot').replaceChildren(frame);
+  begun = begun || !!navigator.userActivation?.hasBeenActive;   // son auto permis après un geste
+  $('begin').hidden = begun;
+  helloTimer = setTimeout(() => {
+    $('ext').hidden = false; $('begin').hidden = true; $('player').classList.add('tall');
+    status('Écoute manuelle : utilise le bouton lecture du lecteur.');
+  }, 8000);
 }
-
-async function load({ autoplay = true, stopAudio = true } = {}) {
-  clearAdvancePrompt();
-  if (stopAudio) stopActiveSnippetSequence();
-  if (stopAudio) stopActiveFullTrack();
-  let sessionData = await api('/sessions/current');
-  // Démarre/reprend une session s'il n'y en a pas, OU si la session en cours est vide
-  // (aucune release chargée — ex. après correction des credentials) : re-déclenche l'ingestion.
-  if (!sessionData.session || !sessionData.current_release) {
-    const started = await ensureSessionStarted();
-    if (started) {
-      if (started.ingesting) showLoadingPill(true);
-      if (started.note) setNote(started.note, false);
-      sessionData = await api('/sessions/current');
-    }
-  }
-  showLoadingPill(!!sessionData.ingesting);
-  const [profile, releases, prelikes] = await Promise.all([
-    loadProfile(),
-    api('/releases').catch(() => []),
-    refreshPrelikes(),
-    refreshBandcampStatus(),
-    refreshGmailStatus(),
-  ]);
-  const rel = sessionData.current_release;
-  currentReleaseId = rel ? rel.id : null;
-  if (rel && dismissedAdvanceReleaseId !== rel.id) {
-    dismissedAdvanceReleaseId = null;
-  }
-  const prelikedTrackIds = new Set(prelikes.map(p => p.track.id));
-  currentPrelikeIdByTrack = Object.fromEntries(prelikes.map(p => [p.track.id, p.id]));
-  progress.textContent = sessionData.session
-    ? `${sessionData.session.processed_count} écoutées · ${releases.length} chargées`
-    : `${releases.length} chargées`;
-  prevBtn.disabled = !sessionData.session || sessionData.session.processed_count <= 0;
-  nextBtn.disabled = !sessionData.session;
-
-  if (!rel) {
-    if (sessionData.ingesting) {
-      setNote('Préparation des releases… (chargement en cours)', true);
-    } else if (gmailConfigured === false) {
-      setNote("Aucune release : connexion Gmail à finaliser (voir l'encart ci-dessus).", false);
-    } else {
-      setNote(sessionData.session
-        ? 'Session lancée, mais aucune release prête — aucun mail « New release from » récent.'
-        : 'Aucune session active.');
-    }
-    renderRelease(null, [], prelikedTrackIds);
-    startIngestPolling();
-    return profile;
-  }
-  setNote('');
-  const tracks = await api(`/releases/${rel.id}/tracks`).catch(() => []);
-  renderRelease(rel, tracks, prelikedTrackIds);
-  const defaultIndex = autoplay ? Math.max(0, findPlayableTrackIndex(0, 1)) : 0;
-  renderCurrentTrack(defaultIndex >= 0 ? defaultIndex : 0, { autoplaySnippets: autoplay, stopAudio: false });
-  startIngestPolling();
-  return profile;
+function renderHead() {
+  $('title').textContent = release.title || release.label || 'Nouvelle release';
+  $('by').textContent = release.artist || '';
+  const date = release.received_at && new Date(release.received_at + 'Z')
+    .toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+  $('meta').textContent = [release.label !== release.artist && release.label, date,
+    release.postponed_at && 'gardée pour plus tard'].filter(Boolean).join(' · ');
+  $('cover').src = safeUrl(release.cover_url); $('cover').hidden = !release.cover_url;
+  $('open').href = safeUrl(release.url);
 }
-
-tabListen.onclick = () => showView('listen');
-tabPrelikes.onclick = async () => {
-  showView('prelikes');
-  await Promise.all([refreshPrelikes(), refreshBandcampStatus()]);
-};
-
-document.getElementById('save-profile').onclick = async () => {
-  setNote('Application des réglages et régénération des extraits chargés…', true);
-  await api('/profile', {method:'PUT', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({
-      snippet_count: +snippetCountInput.value,
-      snippet_length_sec: +snippetLengthInput.value,
-    })});
-  await api('/profile/rebuild-snippets', {method:'POST'});
-  await load({ autoplay: false, stopAudio: true });
-  setNote('Réglages appliqués. Les extraits chargés ont été régénérés.', true);
-};
-
-document.getElementById('prev').onclick = async () => {
-  clearAdvancePrompt();
-  const data = await api('/sessions/current/prev', {method:'POST'});
-  if (data.current_release) await load({ autoplay: true, stopAudio: true });
-};
-
-document.getElementById('next').onclick = async () => {
-  await advanceToNextRelease({ autoplay: true });
-};
-
-document.getElementById('stay-here').onclick = () => dismissAdvancePromptForCurrentRelease();
-document.getElementById('go-next').onclick = async () => advanceToNextRelease({ autoplay: true });
-deleteEmailToggle.onclick = () => {
-  deleteEmailOnNext = !deleteEmailOnNext;
-  syncDeleteEmailToggle();
-};
-
-// Raccourcis clavier : ←/→ piste, ↑/↓ release, espace = prélike de la piste courante.
-// On délègue aux boutons existants (via .click()) pour respecter leur état `disabled`.
-// Phase de CAPTURE : on intercepte avant le lecteur audio focalisé, sinon les flèches
-// gauche/droite déclenchent le « seek » natif du lecteur au lieu de changer de piste.
-document.addEventListener('keydown', (e) => {
-  if (currentView !== 'listen') return;
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
-  const el = e.target;
-  const tag = (el.tagName || '').toLowerCase();
-  if (tag === 'input' || tag === 'textarea' || el.isContentEditable) return;
-  switch (e.key) {
-    case 'ArrowLeft':  document.getElementById('prev-track')?.click(); break;
-    case 'ArrowRight': document.getElementById('next-track')?.click(); break;
-    case 'ArrowUp':    prevBtn.click(); break;
-    case 'ArrowDown':  nextBtn.click(); break;
-    case ' ':
-    case 'Spacebar':
-      // Laisse l'espace piloter play/pause quand un lecteur audio a le focus.
-      if (tag === 'audio' || tag === 'video') return;
-      document.querySelector('#track-panel .like')?.click();
-      break;
-    default: return;
-  }
-  e.preventDefault();
-  e.stopPropagation();   // empêche le lecteur audio focalisé de « seek » / changer le volume
-}, true);
-
-// Garde l'écran allumé pendant l'écoute (best-effort ; surtout utile sur mobile).
-// Le verrou est libéré par l'OS quand l'onglet passe en arrière-plan -> on le reprend
-// au retour. Nécessite un contexte sécurisé (https ou localhost) ; sinon on ignore.
-let wakeLock = null;
-async function requestWakeLock() {
-  if (!('wakeLock' in navigator)) return;
+function renderTracks() {
+  $('tracks').replaceChildren(...tracks.map((t, i) => {
+    const on = liked.has(t.id);
+    const like = el('button', { className: 'like', textContent: on ? '♥' : '♡', onclick: () => toggleLike([i]) });
+    like.setAttribute('aria-pressed', on); like.setAttribute('aria-label', `Liker ${t.title}`);
+    const play = el('button', { className: 't', disabled: !t.playable, onclick: () => playTrack(i),
+      textContent: `${i + 1}. ${t.title}${t.playable ? '' : ' (achat uniquement)'}` });
+    return el('li', { className: i === current ? 'on' : '' }, like, play);
+  }));
+  const all = tracks.length > 0 && tracks.every(t => liked.has(t.id));
+  $('like-all').hidden = tracks.length < 2;
+  $('like-all').textContent = all ? "♥ Album complet : c'est l'album qui sera liké" : "♡ Tout l'album";
+  $('like-all').setAttribute('aria-pressed', all);
+}
+async function toggleLike(indexes) {
+  const ids = indexes.map(i => tracks[i]?.id).filter(Boolean);
+  if (!ids.length) return;
+  const on = !ids.every(id => liked.has(id));
+  const rid = release?.id;
+  ids.forEach(id => on ? liked.add(id) : liked.delete(id)); renderTracks();     // retour immédiat
   try {
-    wakeLock = await navigator.wakeLock.request('screen');
-    wakeLock.addEventListener('release', () => { wakeLock = null; });
-  } catch (_) { /* refus du navigateur (batterie faible, etc.) : on ignore */ }
+    await saved;                                       // les pistes doivent exister côté serveur
+    liked = new Set(await api('/prelikes', 'POST', { track_ids: ids, liked: on }));
+  } catch (e) {
+    ids.forEach(id => on ? liked.delete(id) : liked.add(id));
+    toast(`Like non enregistré : ${e.message}`);
+  }
+  $('tab-likes').textContent = liked.size ? `Prélikes (${liked.size})` : 'Prélikes';
+  if (release?.id === rid) renderTracks();
 }
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && !wakeLock) requestWakeLock();
-});
-requestWakeLock();
+const toggleAlbum = () => toggleLike(tracks.map((_, i) => i));
 
-syncDeleteEmailToggle();
-load({ autoplay: false, stopAudio: true });
+// --- Navigation --------------------------------------------------------------
+async function navigate(fn) {
+  if (busy) return;
+  busy = true; stopAdvance(); $('toast').hidden = true;
+  try { await fn(); }
+  catch (e) {
+    if (e.status === 409) applyState(await api('/sessions/current'));
+    else toast(e.message === 'Failed to fetch' ? "Le serveur ne répond pas : relance backend\\run.ps1." : e.message);
+  } finally { busy = false; }
+}
+const restore = (id) => navigate(async () => {
+  const st = await api(`/releases/${id}/restore`, 'POST');
+  applyState(st); toast(st.note || 'Release restaurée.');
+});
+const next = () => release && navigate(async () => {
+  const { id, title } = release, trash = $('trash').checked;
+  applyState(await api('/sessions/current/next', 'POST', { release_id: id, delete_email: trash }));
+  toast(`« ${title || 'Release'} » écoutée${trash ? ', mail à la corbeille' : ''}.`, () => restore(id));
+});
+const later = () => release && navigate(async () => {
+  const { id, title } = release;
+  applyState(await api('/sessions/current/later', 'POST', { release_id: id }));
+  toast(release?.id === id ? "C'est la dernière release à écouter."
+    : `« ${title || 'Release'} » gardée pour plus tard.`, release?.id === id ? null : () => restore(id));
+});
+const prev = () => !$('prev').disabled && navigate(async () => {
+  const st = await api('/sessions/current/prev', 'POST');
+  applyState(st); if (st.note) toast(st.note);
+});
+
+function startAdvance() {
+  if (!heard) { status('Aucun morceau à écouter ici : passe à la suivante quand tu veux.'); return; }
+  let left = ADVANCE_SEC;
+  const show = () => { $('advance-text').textContent = `Album fini. Release suivante dans ${left} s…`; };
+  status(''); show(); $('advance').hidden = false;
+  clearInterval(advanceTimer);
+  advanceTimer = setInterval(() => { if (--left <= 0) next(); else show(); }, 1000);
+}
+function stopAdvance() { clearInterval(advanceTimer); advanceTimer = null; $('advance').hidden = true; }
+
+// --- Dialogue avec l'extension (dans le lecteur) -----------------------------
+let saved = Promise.resolve();
+function tell(type, data = {}) {
+  frame?.contentWindow?.postMessage({ source: 'snips-app', type,
+    count: profile.snippet_count, length: profile.snippet_length_sec, ...data }, BC);
+}
+function playTrack(index) { begun = true; $('begin').hidden = true; stopAdvance(); tell('play', { index }); }
+function moveTrack(step) {
+  let i = current + step;
+  while (tracks[i] && !tracks[i].playable) i += step;
+  if (tracks[i]) playTrack(i);
+}
+window.addEventListener('message', (e) => {
+  if (!frame || e.source !== frame.contentWindow || e.origin !== BC || e.data?.source !== 'snips-player') return;
+  const m = e.data, name = tracks[m.index]?.title;
+  clearTimeout(helloTimer); $('ext').hidden = true;
+  switch (m.type) {
+    case 'ready': {
+      $('player').classList.remove('tall');
+      tracks = m.tracks; playerReady = true;
+      const single = release.url.includes('/track/') && tracks.length === 1;
+      release.title = (single ? tracks[0].title : m.album.title) || release.title;
+      release.artist = m.album.artist || release.artist;
+      renderHead(); renderTracks();
+      saved = api(`/releases/${release.id}/tracks`, 'PUT', { album: m.album, tracks });
+      saved.catch(() => toast("Liste des morceaux non enregistrée : les likes ne marcheront pas sur cette release."));
+      if (begun && view === 'listen') playTrack(0); else status('Prêt.');
+      break;
+    }
+    case 'progress': heard = true; current = m.index; renderTracks(); status(`${name} : extrait ${m.snippet}/${m.count}`); break;
+    case 'paused': status(`${name} : en pause`); break;
+    case 'free': status(`${name} : écoute libre, les extraits reprennent au morceau suivant`); break;
+    case 'track-error': status(`${name} : lecture impossible, morceau suivant`); break;
+    case 'autoplay-blocked': begun = false; $('begin').hidden = false; status('Le navigateur attend un clic pour lancer le son.'); break;
+    case 'challenge': $('begin').hidden = true; $('player').classList.add('tall');
+      status('Release indisponible, ou Bandcamp demande une vérification : regarde dans le lecteur.'); break;
+    case 'finished': startAdvance(); break;
+    case 'key': onKey(m.key); break;
+  }
+});
+
+// --- Prélikes ----------------------------------------------------------------
+async function renderLikes() {
+  const groups = await api('/prelikes').catch(() => null);
+  if (!groups) { $('groups').replaceChildren(el('p', { textContent: 'Le serveur ne répond pas.' })); return; }
+  if (!groups.length) { $('groups').replaceChildren(el('p', { className: 'muted', textContent: 'Aucun prélike pour le moment.' })); return; }
+  const refresh = async () => { applyCounts(await api('/sessions/current')); renderTracks(); await renderLikes(); };
+  const act = async (path, body, text, ids) => {
+    try {
+      await api(path, 'POST', body); await refresh();
+      toast(text, async () => { await api('/prelikes', 'POST', { track_ids: ids, liked: true }); await refresh(); });
+    } catch (e) { toast(e.message); }
+  };
+  const buttons = (url, ids, primary) => [
+    el('a', { className: `btn${primary ? ' primary' : ''}`, href: safeUrl(url), target: '_blank', rel: 'noopener', textContent: 'Ouvrir sur Bandcamp ↗' }),
+    el('button', { textContent: "C'est fait", onclick: () => act('/prelikes/done', { track_ids: ids }, 'Marqué comme ajouté à ta wishlist.', ids) }),
+    el('button', { textContent: 'Retirer', onclick: () => act('/prelikes', { track_ids: ids, liked: false }, 'Prélike retiré.', ids) }),
+  ];
+  $('groups').replaceChildren(...groups.map(g => {
+    const ids = g.tracks.map(t => t.id), r = g.release, album = g.complete && ids.length > 1;
+    const head = el('div', { className: 'release', style: 'margin:0' },
+      r.cover_url ? el('img', { src: safeUrl(r.cover_url), alt: '' }) : null,
+      el('div', {}, el('strong', { textContent: r.title || 'Release' }), el('div', { textContent: r.artist || '' }),
+        album ? el('div', { className: 'badge', textContent: `♥ Album complet (${ids.length} morceaux)` }) : null));
+    return el('article', { className: 'card' }, head, album
+      ? el('div', { className: 'row', style: 'margin-bottom:0' }, ...buttons(r.url, ids, true))
+      : el('ul', {}, ...g.tracks.map(t => el('li', {}, el('span', { className: 'grow', textContent: `♥ ${t.title}` }), ...buttons(t.url, [t.id])))));
+  }));
+}
+function show(v) {
+  view = v;
+  for (const [tab, name] of [['tab-listen', 'listen'], ['tab-likes', 'likes']]) {
+    $(tab).setAttribute('aria-selected', v === name); $(name).hidden = v !== name;
+  }
+  stopAdvance();
+  if (v === 'likes') { tell('pause'); renderLikes(); }
+}
+
+// --- Clavier -----------------------------------------------------------------
+function onKey(key) {
+  if (view !== 'listen' || !release) return false;
+  switch (key) {
+    case 'ArrowLeft': moveTrack(-1); break;
+    case 'ArrowRight': moveTrack(1); break;
+    case 'ArrowUp': prev(); break;
+    case 'ArrowDown': next(); break;
+    case ' ': toggleLike([current]); break;
+    case 'a': case 'A': toggleAlbum(); break;
+    default: return false;
+  }
+  return true;
+}
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  if (e.target.matches('input')) return;
+  // Bouton atteint au clavier (Tab) : l'espace garde son rôle normal.
+  if (e.key === ' ' && e.target.matches('button:focus-visible, a:focus-visible')) return;
+  if (onKey(e.key)) e.preventDefault();
+});
+
+// --- Branchements ------------------------------------------------------------
+$('tab-listen').onclick = () => show('listen');
+$('tab-likes').onclick = () => show('likes');
+$('prev').onclick = prev; $('next').onclick = next; $('later').onclick = later;
+$('stay').onclick = () => { stopAdvance(); status('Tu restes sur cette release.'); };
+$('like-all').onclick = toggleAlbum;
+$('begin-btn').onclick = () => { begun = true; $('begin').hidden = true; if (playerReady) playTrack(Math.max(0, current)); };
+$('settings-btn').onclick = () => {
+  $('settings').hidden = !$('settings').hidden;
+  $('settings-btn').setAttribute('aria-expanded', !$('settings').hidden);
+};
+$('s-count').onchange = $('s-length').onchange = async () => {
+  try {
+    profile = await api('/profile', 'PUT', { snippet_count: +$('s-count').value || 4, snippet_length_sec: +$('s-length').value || 15 });
+    showProfile(); tell('config'); toast('Réglages appliqués à partir du prochain morceau.');
+  } catch (e) { toast(e.message); }
+};
+function showProfile() { $('s-count').value = profile.snippet_count; $('s-length').value = profile.snippet_length_sec; }
+$('trash').checked = localStorage.getItem('trash') !== '0';
+$('trash').onchange = () => localStorage.setItem('trash', $('trash').checked ? '1' : '0');
+
+// Garde l'écran allumé pendant l'écoute (sans effet si le navigateur refuse).
+const wake = () => { if (document.visibilityState === 'visible') navigator.wakeLock?.request('screen').catch(() => {}); };
+document.addEventListener('visibilitychange', wake); wake();
+
+(async () => {
+  try {
+    profile = await api('/profile'); showProfile();
+    applyState(await api('/sessions', 'POST'));
+  } catch (_) { $('empty').textContent = 'Le serveur ne répond pas : lance backend\\run.ps1, puis recharge.'; }
+})();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/app/sw.js').catch(() => {});
 </script>
-<script>if("serviceWorker" in navigator){navigator.serviceWorker.register("/app/sw.js").catch(()=>{});}</script>
 </body>
 </html>

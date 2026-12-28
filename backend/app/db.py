@@ -18,7 +18,22 @@ def init_db():
     import os
     os.makedirs("data", exist_ok=True)
     SQLModel.metadata.create_all(engine)
+    _add_missing_columns()
+
+def _add_missing_columns():
+    """Migration minimale : ajoute aux tables existantes les colonnes (nullables) apparues
+    depuis leur création. Ne supprime ni ne modifie jamais rien."""
+    from sqlalchemy import inspect, text
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table in SQLModel.metadata.sorted_tables:
+            known = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name not in known:
+                    ctype = col.type.compile(engine.dialect)
+                    conn.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{col.name}" {ctype}'))
 
 def get_session():
-    with Session(engine) as s:
+    # expire_on_commit=False : sinon un objet renvoyé après un commit est sérialisé vide ({}).
+    with Session(engine, expire_on_commit=False) as s:
         yield s

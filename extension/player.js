@@ -4,7 +4,7 @@
 //
 // Lecteur -> app : hello | challenge | ready | progress | paused | free | autoplay-blocked
 //                  | track-error | finished | key
-// App -> lecteur : play {index, count, length} | config {count, length} | toggle
+// App -> lecteur : play {index, count, length} | config {count, length} | pause
 (() => {
   const APP_ORIGINS = ['http://localhost:8000', 'http://127.0.0.1:8000'];
   const appOrigin = window.parent !== window ? location.ancestorOrigins?.[0] : null;
@@ -30,6 +30,7 @@
   }));
 
   let config = { count: 4, length: 25 };
+  let active = false;                          // l'app a pris la main (sinon : lecteur normal)
   let run = 0;                                 // jeton : invalide la séquence précédente
   let cur = null;                              // {index, starts, k, free}
 
@@ -55,13 +56,15 @@
 
   async function start(from, { click = true } = {}) {
     const token = ++run;
+    active = true;
     cur = null;
     const index = nextPlayable(from);
     if (index < 0) { audio()?.pause(); send('finished'); return; }
     const track = tracks[index];
-    for (let i = 0; i < 50 && !rows()[index]; i++) await sleep(100);   // liste construite en JS
+    // Liste construite en JS ; absente du lecteur d'une piste seule (on clique alors sur lecture).
+    for (let i = 0; i < 30 && !rows()[index]; i++) await sleep(100);
     if (token !== run) return;
-    if (click) rows()[index]?.click();
+    if (click) (rows()[index] || document.querySelector('#big_play_button'))?.click();
 
     let a = null;
     for (let i = 0; i < 100; i++) {            // 10 s max pour charger la piste
@@ -77,7 +80,7 @@
         return;
       }
     }
-    cur = { index, starts: snippetStarts(a.duration, config), k: 0, free: false };
+    cur = { index, starts: snippetStarts(a.duration, config), length: config.length, k: 0, free: false };
     goTo(0);
   }
 
@@ -93,14 +96,14 @@
     const a = audio();
     if (!cur || !a || a.seeking || cur.free) return;
     const pos = a.currentTime, begin = cur.starts[cur.k];
-    const outside = pos < begin - 2 || pos > begin + config.length + 2;
+    const outside = pos < begin - 2 || pos > begin + cur.length + 2;
     if (outside) {
       if (Date.now() < cur.seekingUntil) return;
       cur.free = true;                         // l'utilisateur a déplacé la lecture : écoute libre
       send('free', { index: cur.index });
       return;
     }
-    if (pos >= begin + config.length) {
+    if (pos >= begin + cur.length) {
       if (cur.k + 1 < cur.starts.length) goTo(cur.k + 1);
       else start(cur.index + 1);
     }
@@ -121,7 +124,7 @@
 
   // Clics de l'utilisateur dans le lecteur : on garde l'enchaînement d'extraits.
   document.addEventListener('click', (e) => {
-    if (!e.isTrusted) return;
+    if (!e.isTrusted || !active) return;
     const li = e.target.closest?.('#tracklist_ul > li');
     if (li) {
       const i = rows().indexOf(li);
@@ -143,7 +146,7 @@
 
   // Le clavier va au lecteur dès qu'on clique dedans : on renvoie les raccourcis à l'app.
   document.addEventListener('keydown', (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches?.('input, textarea')) return;
+    if (!active || e.ctrlKey || e.metaKey || e.altKey || e.target.matches?.('input, textarea')) return;
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' ', 'a', 'A'].includes(e.key)) return;
     e.preventDefault(); e.stopImmediatePropagation();
     send('key', { key: e.key });
@@ -153,9 +156,10 @@
     if (e.source !== window.parent || e.origin !== appOrigin) return;
     const m = e.data;
     if (m?.source !== 'snips-app') return;
+    active = true;
     if (m.count) config = { count: m.count, length: m.length };
     if (m.type === 'play') start(m.index || 0);
-    if (m.type === 'toggle') { const a = audio(); if (a) a.paused ? a.play() : a.pause(); }
+    if (m.type === 'pause') audio()?.pause();
   });
 
   send('ready', {

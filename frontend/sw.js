@@ -1,5 +1,5 @@
 // Service worker minimal : shell réseau d'abord pour éviter une UI périmée.
-const CACHE = "snips-shell-v2";
+const CACHE = "snips-shell-v3";
 const SHELL = ["/app/", "/app/index.html", "/app/manifest.webmanifest"];
 self.addEventListener("install", e =>
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
@@ -9,7 +9,7 @@ self.addEventListener("activate", e => e.waitUntil((async () => {
   await self.clients.claim();
 })()));
 self.addEventListener("fetch", e => {
-  if (e.request.method !== "GET") return;              // ne pas cacher POST/audio
+  if (e.request.method !== "GET") return;              // ne pas cacher les actions
   const url = new URL(e.request.url);
   if (url.pathname.startsWith("/app/")) {              // shell : réseau, puis fallback cache
     e.respondWith((async () => {
@@ -25,5 +25,5 @@ self.addEventListener("fetch", e => {
       }
     })());
   }
-  // tout le reste (API, audio) : réseau par défaut
+  // tout le reste (API, lecteur) : réseau par défaut
 });
