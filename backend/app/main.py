@@ -56,6 +56,15 @@ def _next_release(s: Session, exclude_id: Optional[int] = None):
                                 models.Release.postponed_at,
                                 models.Release.received_at, models.Release.id)).first()
 
+def _last_listened(s: Session):
+    return s.exec(select(models.Release)
+                  .where(models.Release.state.in_(["listened", "deleted"]))
+                  .where(models.Release.listened_at.is_not(None))
+                  .order_by(models.Release.listened_at.desc())).first()
+
+def _preview(rel: Optional[models.Release]) -> Optional[dict]:
+    return rel.model_dump(include={"id", "title", "artist", "label", "cover_url"}) if rel else None
+
 def _state(s: Session, run: models.SessionRun) -> dict:
     """État complet de l'écran d'écoute, renvoyé par toutes les routes de navigation."""
     from .services import ingest
@@ -66,14 +75,12 @@ def _state(s: Session, run: models.SessionRun) -> dict:
         s.add(run); s.commit()
     to_listen = s.exec(select(func.count()).select_from(models.Release)
                        .where(models.Release.state == "ready")).one()
-    has_prev = s.exec(select(models.Release.id)
-                      .where(models.Release.listened_at.is_not(None))
-                      .where(models.Release.state != "ready")).first() is not None
     return {
         "release": rel.model_dump() if rel else None,
         "to_listen": to_listen,
         "listened": run.processed_count,
-        "has_prev": has_prev,
+        "prev": _preview(_last_listened(s)),     # aperçus affichés de part et d'autre
+        "next": _preview(_next_release(s, exclude_id=rel.id) if rel else None),
         "ingesting": ingest.ingest_running(),
         "preliked_track_ids": list(s.exec(select(models.Prelike.track_id)).all()),
     }
@@ -182,10 +189,7 @@ def postpone_release(payload: Optional[dict] = None, s: Session = Depends(get_se
 @app.post("/sessions/current/prev")
 def prev_release(s: Session = Depends(get_session)):
     """Revient à la dernière release écoutée."""
-    prev = s.exec(select(models.Release)
-                  .where(models.Release.state.in_(["listened", "deleted"]))
-                  .where(models.Release.listened_at.is_not(None))
-                  .order_by(models.Release.listened_at.desc())).first()
+    prev = _last_listened(s)
     if not prev:
         raise HTTPException(404, "Aucune release précédente")
     note = _restore(s, prev)

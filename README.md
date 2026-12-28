@@ -24,7 +24,7 @@ cd backend
    projet, cliquer sur ↻ sur la carte de l'extension. Sans elle, l'écoute reste possible à la main.
 
 ## Utilisation
-- `←` `→` morceau, `↑` `↓` release, `espace` liker le morceau, `A` liker tout l'album.
+- `←` `→` release (aperçus de chaque côté), `↑` `↓` morceau, `espace` liker le morceau, `A` liker tout l'album.
 - « Suivante » met le mail à la corbeille (décochable) ; « Annuler » ou « Précédente » l'en ressort.
 - « Garder pour plus tard » renvoie la release en fin de file sans toucher au mail.
 - Onglet **Prélikes** : ouvrir chaque lien sur Bandcamp pour l'ajouter à la wishlist, puis « C'est fait ».

@@ -11,7 +11,8 @@
   @media (prefers-color-scheme: dark) { :root { --like:#ff6b95; } }
   * { box-sizing:border-box; }
   [hidden] { display:none !important; }
-  body { font-family:system-ui, sans-serif; line-height:1.45; max-width:720px; margin:0 auto; padding:16px 16px 96px; }
+  body { font-family:system-ui, sans-serif; line-height:1.45; max-width:1120px; margin:0 auto; padding:16px 16px 96px; }
+  header, .box, #empty, #likes { max-width:720px; margin-left:auto; margin-right:auto; }
   button, input, a.btn { font:inherit; }
   button, a.btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:40px; padding:6px 14px;
     border:1px solid var(--line); border-radius:10px; background:transparent; color:inherit; cursor:pointer; text-decoration:none; }
@@ -21,6 +22,14 @@
   .primary:hover:not(:disabled), a.btn.primary:hover { background:#2553bd; }
   :focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
   .muted { opacity:.72; }
+  /* Album précédent à gauche, suivant à droite ; sous la release sur petit écran. */
+  #current { display:grid; grid-template-columns:170px minmax(0,1fr) 170px; gap:22px; align-items:start; }
+  .side { flex-direction:column; justify-content:flex-start; width:100%; padding:10px; position:sticky; top:16px; text-align:center; }
+  .side img { width:100%; aspect-ratio:1; object-fit:cover; border-radius:8px; background:#8883; }
+  .side .dir { font-weight:600; }
+  .side .name, .side .who { font-size:.88rem; line-height:1.3; max-width:100%; overflow-wrap:anywhere;
+    display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+  #next { border-color:var(--accent); }
   header { display:flex; align-items:center; gap:8px; margin-bottom:16px; }
   header .count { margin-left:auto; font-size:.9rem; }
   .tab[aria-selected=true] { border-color:var(--accent); box-shadow:inset 0 -3px 0 var(--accent); font-weight:600; }
@@ -57,7 +66,14 @@
     width:max-content; max-width:calc(100% - 24px); padding:8px 8px 8px 16px; border-radius:12px; background:#1d2230; color:#fff; box-shadow:0 8px 30px #0006; }
   #toast button { border-color:#fff6; }
   #toast button:hover { background:#fff2; }
-  @media (max-width:480px) { header { flex-wrap:wrap; } #next { flex:1 1 100%; order:-1; } }
+  @media (max-width:900px) {
+    body { max-width:752px; }
+    #current { grid-template-columns:1fr 1fr; gap:12px; }
+    #center { grid-column:1 / -1; order:-1; }
+    .side { position:static; }
+    .side img { width:88px; }
+  }
+  @media (max-width:480px) { header { flex-wrap:wrap; } }
 </style>
 </head>
 <body>
@@ -87,6 +103,8 @@
 <section id="listen" role="tabpanel" aria-labelledby="tab-listen">
   <p id="empty" class="muted">Chargement…</p>
   <div id="current" hidden>
+    <button id="prev" class="side"></button>
+    <div id="center">
     <div class="release">
       <img id="cover" alt="">
       <div><h1 id="title"></h1><p id="by"></p><p id="meta" class="muted"></p></div>
@@ -104,13 +122,12 @@
       <a class="btn" id="open" target="_blank" rel="noopener">Ouvrir sur Bandcamp ↗</a>
     </div>
     <div class="row">
-      <button id="prev">↑ Précédente</button>
       <button id="later">Garder pour plus tard</button>
-      <span class="grow"></span>
-      <button id="next" class="primary">Suivante ↓</button>
     </div>
-    <label class="check"><input type="checkbox" id="trash"> Mettre le mail à la corbeille avec « Suivante »</label>
-    <p class="muted keys"><kbd>←</kbd> <kbd>→</kbd> morceau · <kbd>↑</kbd> <kbd>↓</kbd> release · <kbd>espace</kbd> liker le morceau · <kbd>A</kbd> liker tout l'album</p>
+    <label class="check"><input type="checkbox" id="trash"> Mettre le mail à la corbeille en passant à la suivante</label>
+    <p class="muted keys"><kbd>←</kbd> <kbd>→</kbd> release · <kbd>↑</kbd> <kbd>↓</kbd> morceau · <kbd>espace</kbd> liker le morceau · <kbd>A</kbd> liker tout l'album</p>
+    </div>
+    <button id="next" class="side"></button>
   </div>
 </section>
 
@@ -161,7 +178,21 @@ function applyCounts(st) {
   liked = new Set(st.preliked_track_ids);
   $('count').textContent = `${st.to_listen} à écouter${st.ingesting ? ' · relève des mails…' : ''}`;
   $('tab-likes').textContent = liked.size ? `Prélikes (${liked.size})` : 'Prélikes';
-  $('prev').disabled = !st.has_prev;
+  renderSide('prev', '← Précédente', st.prev, 'Aucune');
+  renderSide('next', 'Suivante →', st.next, 'Fin de la file');
+  $('prev').disabled = !st.prev;
+}
+// Aperçu cliquable d'une release voisine. Redessiné seulement si elle change (relève en cours).
+function renderSide(id, dir, rel, none) {
+  const key = JSON.stringify(rel);
+  if ($(id).dataset.key === key) return;
+  $(id).dataset.key = key;
+  $(id).replaceChildren(...[
+    el('span', { className: 'dir', textContent: dir }),
+    rel?.cover_url && el('img', { src: safeUrl(rel.cover_url), alt: '' }),
+    el('span', { className: 'name', textContent: rel ? rel.title || rel.label || 'Release' : none }),
+    rel && el('span', { className: 'who muted', textContent: rel.artist || rel.label || '' }),
+  ].filter(Boolean));
 }
 function applyState(st) {
   applyCounts(st);
@@ -381,10 +412,10 @@ function show(v) {
 function onKey(key) {
   if (view !== 'listen' || !release) return false;
   switch (key) {
-    case 'ArrowLeft': moveTrack(-1); break;
-    case 'ArrowRight': moveTrack(1); break;
-    case 'ArrowUp': prev(); break;
-    case 'ArrowDown': next(); break;
+    case 'ArrowLeft': prev(); break;
+    case 'ArrowRight': next(); break;
+    case 'ArrowUp': moveTrack(-1); break;
+    case 'ArrowDown': moveTrack(1); break;
     case ' ': toggleLike([current]); break;
     case 'a': case 'A': toggleAlbum(); break;
     default: return false;
